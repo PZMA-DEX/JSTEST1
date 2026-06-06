@@ -1,0 +1,2857 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<title>SafePath — 서울시 홍수 대피 경로 시뮬레이터</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap');
+
+:root {
+  --bg:     #f0f4fc;
+  --bg1:    #ffffff;
+  --bg2:    #e8edf8;
+  --surf:   rgba(0,0,0,.04);
+  --surf2:  rgba(0,0,0,.08);
+  --bdr:    rgba(0,0,0,.09);
+  --bdr2:   rgba(0,0,0,.15);
+  --t0:     #0f172a;
+  --t1:     #334155;
+  --t2:     #64748b;
+  --t3:     #94a3b8;
+  --blue:   #2563eb;
+  --blue2:  #1d4ed8;
+  --safe:   #16a34a;
+  --warn:   #ca8a04;
+  --alert:  #ea580c;
+  --danger: #dc2626;
+  --path:   #d97706;
+  --high:   #7c3aed;
+  --mono:  'JetBrains Mono', monospace;
+  --sans:  'Noto Sans KR', sans-serif;
+  --sidebar-w: 320px;
+  --header-h: 52px;
+  --bottom-panel-h: 56px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; font-family: var(--sans); background: var(--bg); color: var(--t0); overflow: hidden; -webkit-tap-highlight-color: transparent; }
+
+/* ─── LAYOUT ─── */
+#app { display: flex; flex-direction: column; height: 100dvh; }
+
+header {
+  display: flex; align-items: center; gap: 0;
+  background: rgba(255,255,255,.97); backdrop-filter: blur(24px);
+  border-bottom: 1px solid var(--bdr2);
+  padding: 0 14px; height: var(--header-h); flex-shrink: 0; z-index: 300;
+  box-shadow: 0 1px 6px rgba(0,0,0,.07);
+}
+.logo { font-weight: 900; font-size: 15px; letter-spacing: -.04em; color: var(--blue2); padding-right: 14px; border-right: 1px solid var(--bdr2); margin-right: 12px; white-space: nowrap; }
+.logo sup { font-size: 8px; color: var(--high); letter-spacing: .1em; }
+.header-tags { display: flex; gap: 6px; overflow: hidden; }
+.header-tag { font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: .14em; color: var(--t2); padding: 3px 8px; background: var(--surf); border: 1px solid var(--bdr); border-radius: 5px; white-space: nowrap; }
+.header-tag.live { color: var(--safe); border-color: rgba(34,197,94,.25); }
+.header-tag.live::before { content: '●'; margin-right: 4px; animation: blink 1.8s ease-in-out infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.hbtn { padding: 6px 11px; border-radius: 7px; border: 1px solid var(--bdr2); background: var(--surf); color: var(--t1); font-family: var(--sans); font-size: 12px; cursor: pointer; transition: all .18s; white-space: nowrap; }
+.hbtn:hover { background: var(--surf2); }
+.hbtn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 700; }
+.hbtn.primary:hover { background: var(--blue2); }
+.hbtn.primary:disabled { opacity: .45; cursor: not-allowed; }
+.hbtn.danger-btn { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.28); color: var(--danger); }
+/* 모바일에서 일부 버튼 텍스트 줄이기 */
+.hbtn .full-text { display: inline; }
+.hbtn .short-text { display: none; }
+
+#body { display: flex; flex: 1; overflow: hidden; position: relative; }
+
+/* ─── SIDEBAR (데스크톱) ─── */
+#sidebar {
+  width: var(--sidebar-w); min-width: var(--sidebar-w);
+  background: var(--bg1); border-right: 1px solid var(--bdr2);
+  display: flex; flex-direction: column; overflow: hidden; z-index: 200;
+  transition: transform .3s cubic-bezier(.4,0,.2,1);
+}
+.panel { padding: 12px 14px; border-bottom: 1px solid var(--bdr); flex-shrink: 0; }
+.panel-title { font-family: var(--mono); font-size: 9px; text-transform: uppercase; letter-spacing: .18em; color: var(--t3); margin-bottom: 9px; display: flex; align-items: center; gap: 7px; }
+.panel-title::before { content: ''; flex: 1; height: 1px; background: var(--bdr2); }
+
+.scenario-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.scenario-card { padding: 9px 10px; border-radius: 8px; border: 1px solid var(--bdr); background: var(--surf); cursor: pointer; transition: all .18s; text-align: left; }
+.scenario-card:hover { border-color: var(--bdr2); background: var(--surf2); }
+.scenario-card.active { border-color: var(--blue); background: rgba(59,130,246,.1); }
+.sc-icon { font-size: 13px; font-weight: 900; font-family: var(--mono); margin-bottom: 3px; display: block; color: var(--t2); letter-spacing: -.02em; line-height: 1.2; }
+.sc-icon svg { display: block; margin: 0 auto; }
+.sc-name { font-size: 11.5px; font-weight: 700; color: var(--t0); display: block; }
+.sc-desc { font-family: var(--mono); font-size: 9px; color: var(--t2); margin-top: 1px; display: block; }
+
+.slider-row { margin-bottom: 12px; }
+.slider-lbl { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.s-name { font-family: var(--mono); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--t2); }
+.s-val { font-weight: 700; font-size: 20px; letter-spacing: -.03em; }
+.s-val small { font-size: 10px; color: var(--t2); font-weight: 400; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 100px; outline: none; cursor: pointer; background: linear-gradient(90deg, var(--safe), var(--warn), var(--alert), var(--danger)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid var(--bdr2); box-shadow: 0 0 0 2px var(--blue), 0 1px 4px rgba(37,99,235,.3); cursor: grab; transition: transform .15s; }
+input[type=range]::-webkit-slider-thumb:active { cursor: grabbing; transform: scale(1.15); }
+
+.risk-bar { display: flex; gap: 4px; margin-top: 8px; }
+.risk-seg { flex: 1; height: 5px; border-radius: 100px; opacity: .25; transition: opacity .3s; }
+.risk-seg.active { opacity: 1; box-shadow: 0 0 8px currentColor; }
+
+.mode-btns { display: flex; gap: 5px; }
+.mode-btn { flex: 1; padding: 8px 0; border-radius: 7px; border: 1px solid var(--bdr); background: var(--surf); color: var(--t1); font-family: var(--sans); font-size: 11.5px; cursor: pointer; transition: all .18s; text-align: center; }
+.mode-btn.active { border-color: var(--blue); background: rgba(59,130,246,.12); color: var(--blue2); font-weight: 700; }
+.mode-btn:hover:not(.active) { background: var(--surf2); }
+
+/* ─── 대피자 프로파일 ─── */
+.profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.profile-card {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 9px 5px; border-radius: 8px; border: 1px solid var(--bdr);
+  background: var(--surf); cursor: pointer; transition: all .18s;
+  text-align: center; font-family: var(--sans);
+}
+.profile-card:hover { border-color: var(--bdr2); background: var(--surf2); }
+.profile-card.active { border-color: var(--blue); background: rgba(59,130,246,.1); }
+.pc-icon { font-size: 19px; line-height: 1; }
+.pc-name { font-size: 11px; font-weight: 700; color: var(--t0); }
+.pc-speed { font-family: var(--mono); font-size: 9.5px; color: var(--blue2); }
+
+/* ─── 시뮬레이션 패널 ─── */
+#sim-panel { padding: 12px 14px; border-bottom: 1px solid var(--bdr); flex-shrink: 0; display: none; }
+#sim-panel.show { display: block; }
+.sim-title { font-family: var(--mono); font-size: 9px; text-transform: uppercase; letter-spacing: .18em; color: var(--t3); margin-bottom: 9px; display: flex; align-items: center; gap: 7px; }
+.sim-title::before { content: ''; flex: 1; height: 1px; background: var(--bdr2); }
+
+/* 다중 에이전트 시뮬레이션 */
+.sim-agent-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.sim-agent-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 10px; border-radius: 7px;
+  border: 1px solid var(--bdr); background: var(--surf);
+  font-size: 11.5px; transition: border-color .2s;
+}
+.sim-agent-row.moving { border-color: rgba(34,197,94,.4); background: rgba(34,197,94,.06); }
+.sim-agent-row.danger  { border-color: rgba(220,38,38,.4); background: rgba(220,38,38,.06); }
+.sim-agent-row.done    { border-color: rgba(124,58,237,.35); background: rgba(124,58,237,.06); }
+.sa-icon { font-size: 10px; font-family: var(--mono); font-weight: 900; flex-shrink: 0; width: 22px; height: 22px; text-align: center; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--surf2); border: 1px solid var(--bdr2); letter-spacing: -.02em; }
+.sa-name { font-weight: 700; color: var(--t0); flex: 1; font-size: 11px; }
+.sa-progress { font-family: var(--mono); font-size: 9.5px; color: var(--t2); flex-shrink: 0; }
+.sa-bar-wrap { width: 100%; height: 3px; background: var(--bdr2); border-radius: 100px; margin-top: 4px; }
+.sa-bar { height: 100%; border-radius: 100px; background: var(--safe); transition: width .1s linear; width: 0%; }
+.sa-bar.danger { background: var(--danger); }
+
+.sim-controls { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.sim-btn { padding: 6px 12px; border-radius: 7px; border: 1px solid var(--bdr2); background: var(--surf); color: var(--t1); font-size: 12px; cursor: pointer; transition: all .18s; }
+.sim-btn:hover { background: var(--surf2); }
+.sim-btn.active { background: rgba(34,197,94,.15); border-color: rgba(34,197,94,.4); color: var(--safe); }
+.sim-btn.stop-btn { background: rgba(239,68,68,.1); border-color: rgba(239,68,68,.25); color: var(--danger); }
+.speed-btns { display: flex; gap: 3px; margin-left: auto; }
+.spd-btn { padding: 4px 8px; border-radius: 5px; border: 1px solid var(--bdr); background: var(--surf); color: var(--t2); font-family: var(--mono); font-size: 9.5px; cursor: pointer; transition: all .15s; }
+.spd-btn.active { border-color: var(--warn); background: rgba(234,179,8,.12); color: var(--warn); }
+
+.sim-time { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10px; color: var(--t2); margin-bottom: 5px; }
+.sim-progress-wrap { position: relative; height: 4px; background: var(--bdr2); border-radius: 100px; cursor: pointer; }
+.sim-progress-fill { height: 100%; border-radius: 100px; background: linear-gradient(90deg, var(--blue), var(--safe)); }
+
+/* ─── 결과 패널 ─── */
+#result-panel { flex: 1; overflow-y: auto; padding: 12px 14px; }
+.result-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--t3); text-align: center; gap: 10px; }
+.result-empty .icon { font-size: 38px; opacity: .4; }
+.result-empty p { font-size: 12px; line-height: 1.65; }
+.result-card { display: none; }
+.result-card.show { display: block; }
+.rc-stage { display: flex; align-items: center; gap: 10px; padding: 11px 13px; border-radius: 10px; margin-bottom: 11px; border: 1px solid var(--bdr2); }
+.rc-stage .stage-icon { display:flex; align-items:center; justify-content:center; width:22px; height:22px; flex-shrink:0; }
+.rc-stage .stage-name { font-weight: 900; font-size: 17px; }
+.rc-stage .stage-desc { font-size: 11px; color: var(--t1); line-height: 1.4; margin-top: 2px; }
+.osm-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 5px; background: rgba(96,165,250,.1); border: 1px solid rgba(96,165,250,.25); font-family: var(--mono); font-size: 9px; color: var(--blue2); margin-bottom: 10px; }
+.osm-badge::before { content: ''; display: none; }
+.metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 11px; }
+.metric { padding: 10px 12px; background: var(--surf); border: 1px solid var(--bdr); border-radius: 8px; }
+.metric .m-lbl { font-family: var(--mono); font-size: 9px; text-transform: uppercase; letter-spacing: .12em; color: var(--t2); margin-bottom: 3px; }
+.metric .m-val { font-weight: 900; font-size: 21px; letter-spacing: -.03em; }
+.metric .m-val small { font-size: 10px; color: var(--t2); font-weight: 400; }
+.metric .m-sub { font-size: 10px; color: var(--t2); margin-top: 2px; }
+.route-steps { background: var(--surf); border: 1px solid var(--bdr); border-radius: 8px; padding: 9px 11px; margin-bottom: 11px; }
+.route-step { display: flex; align-items: flex-start; gap: 9px; padding: 5px 0; border-bottom: 1px solid var(--bdr); font-size: 11.5px; line-height: 1.4; }
+.route-step:last-child { border: none; }
+.step-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+.step-text { color: var(--t1); }
+.step-dist { font-family: var(--mono); font-size: 9.5px; color: var(--t2); margin-left: auto; flex-shrink: 0; }
+.highground-info { padding: 11px 13px; border-radius: 10px; border: 1px solid rgba(124,58,237,.3); background: rgba(124,58,237,.07); margin-bottom: 11px; }
+.highground-info .hg-title { font-weight: 700; font-size: 13px; color: var(--high); margin-bottom: 3px; }
+.highground-info .hg-addr { font-size: 11.5px; color: var(--t1); margin-bottom: 5px; }
+.highground-info .hg-stats { display: flex; gap: 10px; flex-wrap: wrap; }
+.hg-stat { font-family: var(--mono); font-size: 9.5px; color: var(--t2); }
+.hg-stat span { color: var(--t0); font-weight: 600; }
+.warning-box { padding: 9px 11px; border-radius: 8px; border: 1px solid rgba(239,68,68,.3); background: rgba(239,68,68,.07); font-size: 11.5px; color: var(--t1); line-height: 1.5; margin-bottom: 11px; }
+.warning-box strong { color: var(--danger); }
+
+/* ─── 지도 컨테이너 ─── */
+#map-container { flex: 1; position: relative; }
+#map { width: 100%; height: 100%; }
+.map-overlay { position: absolute; z-index: 500; background: rgba(255,255,255,.93); backdrop-filter: blur(16px); border: 1px solid var(--bdr2); border-radius: 10px; padding: 8px 12px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+#map-legend { bottom: 20px; right: 12px; }
+.leg-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 10.5px; color: var(--t1); }
+.leg-row:last-child { margin: 0; }
+.leg-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+.leg-line { width: 18px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+#map-info { top: 10px; left: 50%; transform: translateX(-50%); white-space: nowrap; max-width: calc(100vw - 40px); overflow: hidden; text-overflow: ellipsis; }
+.info-text { font-family: var(--mono); font-size: 10.5px; color: var(--t1); }
+.info-text strong { color: var(--blue2); }
+#flood-legend { top: 10px; right: 12px; }
+.flood-lbl { font-family: var(--mono); font-size: 8.5px; text-transform: uppercase; letter-spacing: .14em; color: var(--t2); margin-bottom: 5px; }
+
+/* OSM 배너 */
+#osm-banner {
+  position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+  z-index: 600; background: rgba(255,255,255,.97); border: 1px solid rgba(37,99,235,.25);
+  border-radius: 10px; padding: 9px 16px; display: none;
+  align-items: center; gap: 10px; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0,0,0,.1);
+}
+#osm-banner.show { display: flex; }
+.osm-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--bdr2); border-top-color: var(--blue2); animation: spin .7s linear infinite; }
+.osm-banner-text { font-family: var(--mono); font-size: 10.5px; color: var(--blue2); }
+
+#loading { position: absolute; inset: 0; z-index: 900; background: rgba(240,244,252,.88); backdrop-filter: blur(8px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+#loading.hidden { display: none; }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--bdr2); border-top-color: var(--blue); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-text { font-family: var(--mono); font-size: 11.5px; color: var(--t1); }
+.loading-sub  { font-size: 10.5px; color: var(--t2); font-family: var(--mono); }
+
+#flood-flash { position: absolute; inset: 0; z-index: 450; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(220,38,38,.25) 0%, transparent 70%); }
+#flood-flash.flash { animation: flashAni .6s ease-out; }
+@keyframes flashAni { 0%{opacity:1} 100%{opacity:0} }
+
+#rain-canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .17; }
+
+/* ─── SCROLLBAR ─── */
+#result-panel::-webkit-scrollbar { width: 4px; }
+#result-panel::-webkit-scrollbar-track { background: transparent; }
+#result-panel::-webkit-scrollbar-thumb { background: var(--bdr2); border-radius: 2px; }
+
+/* ─── GPS 펄스 ─── */
+@keyframes gpsPulse { 0%{box-shadow:0 0 0 0 rgba(37,99,235,.5)} 70%{box-shadow:0 0 0 12px rgba(37,99,235,0)} 100%{box-shadow:0 0 0 0 rgba(37,99,235,0)} }
+.gps-marker-inner { animation: gpsPulse 2s ease-out infinite; }
+
+/* ─── Leaflet 오버라이드 ─── */
+.leaflet-control-zoom { margin: 10px 10px 0 0 !important; }
+.leaflet-control-zoom a { background: rgba(255,255,255,.95) !important; color: var(--t1) !important; border-color: var(--bdr2) !important; width: 28px !important; height: 28px !important; line-height: 28px !important; font-size: 15px !important; box-shadow: 0 1px 4px rgba(0,0,0,.1) !important; }
+.leaflet-control-zoom a:hover { background: var(--surf2) !important; }
+.leaflet-control-attribution { display: none !important; }
+.leaflet-popup-content-wrapper { background: rgba(255,255,255,.98) !important; border: 1px solid var(--bdr2) !important; border-radius: 9px !important; box-shadow: 0 8px 28px rgba(0,0,0,.14) !important; }
+.leaflet-popup-content { color: var(--t0) !important; font-family: var(--sans) !important; font-size: 12px !important; margin: 9px 13px !important; line-height: 1.5 !important; }
+
+/* ═══════════════════════════════
+   모바일 반응형 레이아웃 (v11 개선)
+   ═══════════════════════════════ */
+
+/* 다중 에이전트 패널 요약 통계 — 공통 */
+.sim-summary {
+  display: grid; grid-template-columns: repeat(4,1fr); gap: 5px;
+  margin-top: 8px;
+}
+.sim-stat { background: var(--surf); border: 1px solid var(--bdr); border-radius: 6px; padding: 6px 4px; text-align: center; }
+.sim-stat .ss-val { font-weight: 900; font-size: 16px; letter-spacing: -.03em; }
+.sim-stat .ss-lbl { font-family: var(--mono); font-size: 8.5px; color: var(--t2); margin-top: 1px; }
+
+@media (min-width: 681px) {
+  #drawer-handle { display: none; }
+  #sidebar-scroll { overflow-y: auto; flex: 1; }
+}
+
+@media (max-width: 680px) {
+  :root {
+    --sidebar-w: 100%;
+    --header-h: 48px;
+    --drawer-peek: 60px;   /* 드로어 헤드 노출 높이 */
+    --drawer-sim-h: 72vh;  /* 시뮬 실행 중 드로어 높이 */
+  }
+
+  /* 헤더 텍스트 단축 */
+  .header-tags .header-tag:not(.live) { display: none; }
+  .hbtn .full-text { display: none; }
+  .hbtn .short-text { display: inline; }
+  .hbtn { padding: 5px 9px; font-size: 11.5px; }
+
+  /* 바디 세로 레이아웃 */
+  #body { flex-direction: column; position: relative; }
+
+  /* ── 지도: 드로어 하단 peek 만큼 여백 확보 ── */
+  #map-container {
+    flex: 1;
+    height: calc(100dvh - var(--header-h) - var(--drawer-peek));
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ── 사이드바: 하단 드로어 (개선) ── */
+  #sidebar {
+    position: fixed;
+    bottom: 0; left: 0; right: 0; top: auto;
+    width: 100%; min-width: 0;
+    /* 기본: peek만큼 보임 */
+    height: 72vh;
+    max-height: 80vh;
+    border-right: none;
+    border-top: 2px solid var(--bdr2);
+    border-radius: 20px 20px 0 0;
+    z-index: 400;
+    transform: translateY(calc(100% - var(--drawer-peek)));
+    transition: transform .32s cubic-bezier(.4,0,.2,1),
+                box-shadow .32s;
+    box-shadow: 0 -4px 20px rgba(0,0,0,.10);
+    background: var(--bg1);
+  }
+  #sidebar.open {
+    transform: translateY(0);
+    box-shadow: 0 -8px 40px rgba(0,0,0,.22);
+  }
+  /* 시뮬 패널 표시 중에는 드로어 자동 확장 힌트 */
+  #sidebar.sim-active {
+    height: var(--drawer-sim-h);
+  }
+
+  /* ── 드로어 핸들 (터치 영역 확대) ── */
+  #drawer-handle {
+    width: 100%;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 10px 0 8px;
+    cursor: pointer; flex-shrink: 0;
+    border-bottom: 1px solid var(--bdr);
+    min-height: var(--drawer-peek);
+    background: var(--bg1);
+    border-radius: 20px 20px 0 0;
+    /* 터치 피드백 */
+    -webkit-tap-highlight-color: rgba(37,99,235,.08);
+  }
+  #drawer-handle:active { background: var(--surf); }
+  .handle-bar {
+    width: 40px; height: 4px; border-radius: 2px;
+    background: var(--bdr2); margin-bottom: 5px;
+  }
+  .handle-label {
+    font-family: var(--mono); font-size: 9.5px;
+    text-transform: uppercase; letter-spacing: .14em;
+    color: var(--t2);
+  }
+  /* 활성 상태 표시 */
+  #drawer-handle.has-result .handle-label { color: var(--blue2); }
+  #drawer-handle.has-sim    .handle-label { color: var(--safe);  }
+
+  /* ── 사이드바 스크롤 ── */
+  #sidebar-scroll {
+    overflow-y: auto; flex: 1;
+    /* iOS 관성 스크롤 */
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  /* ── 지도 범례: 모바일에서 최소화 ── */
+  #flood-legend { display: none; }
+  #map-legend {
+    bottom: calc(var(--drawer-peek) + 10px);
+    right: 8px;
+    padding: 5px 8px;
+    font-size: 9px;
+  }
+  #map-legend .flood-lbl { font-size: 8px; }
+  #map-legend .leg-row   { font-size: 9px; gap: 4px; }
+
+  /* ── 지도 힌트 배너 ── */
+  #map-info { top: 8px; max-width: calc(100vw - 28px); }
+  .info-text { font-size: 9.5px; }
+
+  /* ── 이동 시간 HUD: 드로어 위 고정 ── */
+  #travel-hud {
+    bottom: calc(var(--drawer-peek) + 8px) !important;
+    left: 50%; transform: translateX(-50%);
+    padding: 7px 12px;
+    max-width: calc(100vw - 16px);
+    font-size: 12px;
+    border-radius: 12px;
+  }
+  #travel-hud #hud-elapsed,
+  #travel-hud #hud-remain,
+  #travel-hud #hud-speed { font-size: 14px; }
+  #hud-agents { gap: 5px; }
+
+  /* ── 시뮬레이션 패널: 모바일 특화 ── */
+  #sim-panel { padding: 10px 12px; }
+  .sim-controls {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .sim-btn { padding: 7px 10px; font-size: 11.5px; flex-shrink: 0; }
+  .speed-btns { margin-left: auto; }
+  .spd-btn { padding: 5px 8px; font-size: 9px; }
+
+  /* 에이전트 행 모바일 최적화 */
+  .sim-agent-row { padding: 6px 8px; gap: 6px; }
+  .sa-name { font-size: 10.5px; }
+  .sa-icon { font-size: 9px; width: 20px; height: 20px; }
+
+  /* 요약 통계 */
+  .sim-summary { gap: 4px; }
+  .sim-stat { padding: 5px 3px; }
+  .sim-stat .ss-val { font-size: 14px; }
+  .sim-stat .ss-lbl { font-size: 8px; }
+
+  /* ── OSM 배너 위치 ── */
+  #osm-banner {
+    bottom: calc(var(--drawer-peek) + 58px);
+  }
+
+  /* ── 패널 안쪽 여백 축소 ── */
+  .panel { padding: 10px 12px; }
+  .scenario-grid { gap: 5px; }
+  .sc-icon { font-size: 15px; }
+  .sc-name { font-size: 11px; }
+  .sc-desc { font-size: 8.5px; }
+  .profile-card { padding: 7px 4px; }
+  .pc-icon { font-size: 17px; }
+  .pc-name { font-size: 10.5px; }
+  .pc-speed { font-size: 9px; }
+
+  /* ── 결과 카드 내부 ── */
+  .metric-grid { gap: 5px; }
+  .metric { padding: 8px 10px; }
+  .metric .m-val { font-size: 18px; }
+  .highground-info { padding: 9px 11px; }
+  .hg-stats { gap: 7px; }
+}
+
+/* ═══════════════════════════════════════════
+   알람 신청 버튼 & 모달
+   ═══════════════════════════════════════════ */
+.alarm-trigger-btn {
+  background: linear-gradient(135deg, rgba(234,179,8,.15), rgba(234,88,12,.12)) !important;
+  border-color: rgba(234,179,8,.45) !important;
+  color: #92400e !important;
+  font-weight: 700 !important;
+  position: relative;
+}
+.alarm-trigger-btn::after {
+  content: '';
+  position: absolute;
+  top: 5px; right: 5px;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: blink 1.8s ease-in-out infinite;
+}
+.alarm-trigger-btn:hover {
+  background: linear-gradient(135deg, rgba(234,179,8,.25), rgba(234,88,12,.2)) !important;
+}
+
+/* 모달 오버레이 */
+#alarm-modal-overlay {
+  position: fixed; inset: 0; z-index: 9000;
+  background: rgba(15,23,42,.55);
+  backdrop-filter: blur(6px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+  opacity: 0; pointer-events: none;
+  transition: opacity .25s ease;
+}
+#alarm-modal-overlay.open {
+  opacity: 1; pointer-events: all;
+}
+
+/* 모달 카드 */
+#alarm-modal {
+  background: var(--bg1);
+  border: 1px solid var(--bdr2);
+  border-radius: 20px;
+  width: 100%; max-width: 420px;
+  box-shadow: 0 24px 64px rgba(0,0,0,.22);
+  overflow: hidden;
+  transform: translateY(24px) scale(.97);
+  transition: transform .28s cubic-bezier(.34,1.56,.64,1);
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+#alarm-modal-overlay.open #alarm-modal {
+  transform: translateY(0) scale(1);
+}
+
+/* 모달 헤더 */
+.am-header {
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid var(--bdr);
+  display: flex; align-items: flex-start; justify-content: space-between;
+  background: linear-gradient(135deg, rgba(234,179,8,.08), rgba(234,88,12,.05));
+}
+.am-header-left { display: flex; align-items: center; gap: 12px; }
+.am-icon-wrap {
+  width: 44px; height: 44px; border-radius: 12px;
+  background: linear-gradient(135deg, rgba(234,179,8,.2), rgba(234,88,12,.15));
+  border: 1px solid rgba(234,179,8,.3);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; flex-shrink: 0;
+}
+.am-title { font-weight: 900; font-size: 17px; color: var(--t0); letter-spacing: -.03em; }
+.am-subtitle { font-size: 11.5px; color: var(--t2); margin-top: 2px; line-height: 1.4; }
+.am-close {
+  width: 32px; height: 32px; border-radius: 8px;
+  border: 1px solid var(--bdr); background: var(--surf);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 16px; color: var(--t2);
+  transition: all .15s; flex-shrink: 0; margin-top: -2px;
+}
+.am-close:hover { background: var(--surf2); color: var(--t0); }
+
+/* 모달 바디 */
+.am-body { padding: 20px 22px; display: flex; flex-direction: column; gap: 18px; }
+
+/* 섹션 제목 */
+.am-section-label {
+  font-family: var(--mono); font-size: 9px;
+  text-transform: uppercase; letter-spacing: .18em;
+  color: var(--t3); margin-bottom: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.am-section-label::after { content: ''; flex: 1; height: 1px; background: var(--bdr2); }
+
+/* 나이대 선택 */
+.am-age-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px;
+}
+.am-age-btn {
+  padding: 10px 6px; border-radius: 10px;
+  border: 1.5px solid var(--bdr); background: var(--surf);
+  cursor: pointer; text-align: center;
+  transition: all .18s; display: flex; flex-direction: column;
+  align-items: center; gap: 3px;
+}
+.am-age-btn:hover { border-color: var(--bdr2); background: var(--surf2); }
+.am-age-btn.selected {
+  border-color: var(--warn);
+  background: rgba(234,179,8,.1);
+}
+.am-age-emoji { font-size: 20px; line-height: 1; }
+.am-age-symbol {
+  font-size: 12px !important; font-weight: 900; font-family: var(--mono);
+  color: var(--t2); letter-spacing: -.02em; line-height: 1;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 22px;
+}
+.am-age-label { font-size: 11px; font-weight: 700; color: var(--t0); }
+.am-age-range { font-family: var(--mono); font-size: 9px; color: var(--t2); }
+
+/* 성별 선택 */
+.am-gender-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.am-gender-btn {
+  padding: 11px 8px; border-radius: 10px;
+  border: 1.5px solid var(--bdr); background: var(--surf);
+  cursor: pointer; text-align: center;
+  transition: all .18s; display: flex;
+  align-items: center; justify-content: center; gap: 7px;
+}
+.am-gender-btn:hover { border-color: var(--bdr2); background: var(--surf2); }
+.am-gender-btn.selected {
+  border-color: var(--blue); background: rgba(37,99,235,.1);
+}
+.am-gender-icon { font-size: 20px; }
+.am-gender-label { font-size: 13px; font-weight: 700; color: var(--t0); }
+
+/* 연락처 입력 */
+.am-input-wrap { position: relative; }
+.am-input-prefix {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  font-family: var(--mono); font-size: 12px; color: var(--t2); font-weight: 600;
+  pointer-events: none; user-select: none;
+}
+.am-contact-input {
+  width: 100%; padding: 12px 14px 12px 46px;
+  border: 1.5px solid var(--bdr2); border-radius: 10px;
+  background: var(--bg1); color: var(--t0);
+  font-family: var(--sans); font-size: 14px;
+  outline: none; transition: border-color .18s, box-shadow .18s;
+  -webkit-appearance: none;
+}
+.am-contact-input:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+}
+.am-contact-input::placeholder { color: var(--t3); }
+.am-input-hint { font-size: 10.5px; color: var(--t2); margin-top: 5px; }
+.am-input-hint.error { color: var(--danger); }
+
+/* 예상 시간 프리뷰 카드 */
+.am-preview-card {
+  padding: 13px 15px; border-radius: 10px;
+  border: 1px solid rgba(124,58,237,.25);
+  background: rgba(124,58,237,.06);
+  display: none;
+}
+.am-preview-card.show { display: block; }
+.am-preview-title {
+  font-family: var(--mono); font-size: 9px;
+  text-transform: uppercase; letter-spacing: .14em;
+  color: var(--high); margin-bottom: 8px;
+}
+.am-preview-row {
+  display: flex; justify-content: space-between;
+  align-items: center; padding: 4px 0;
+  border-bottom: 1px solid rgba(124,58,237,.12);
+  font-size: 12px;
+}
+.am-preview-row:last-child { border: none; }
+.am-preview-label { color: var(--t1); }
+.am-preview-value { font-weight: 700; font-family: var(--mono); color: var(--t0); }
+.am-preview-value.highlight { color: var(--high); }
+
+/* 동의 체크 */
+.am-consent {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 11px 12px; border-radius: 8px;
+  background: var(--surf); border: 1px solid var(--bdr);
+  cursor: pointer;
+}
+.am-consent input[type=checkbox] {
+  width: 16px; height: 16px; flex-shrink: 0;
+  accent-color: var(--blue); cursor: pointer;
+  margin-top: 1px;
+}
+.am-consent-text { font-size: 11px; color: var(--t1); line-height: 1.5; }
+.am-consent-text strong { color: var(--t0); }
+
+/* 제출 버튼 */
+.am-submit-btn {
+  width: 100%; padding: 14px;
+  border-radius: 12px; border: none;
+  background: linear-gradient(135deg, var(--warn), var(--alert));
+  color: #fff; font-family: var(--sans);
+  font-size: 14px; font-weight: 900;
+  cursor: pointer; transition: all .2s;
+  box-shadow: 0 4px 14px rgba(234,88,12,.3);
+  letter-spacing: -.02em;
+}
+.am-submit-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(234,88,12,.4); }
+.am-submit-btn:active { transform: translateY(0); }
+.am-submit-btn:disabled {
+  background: var(--bdr2); color: var(--t3);
+  cursor: not-allowed; box-shadow: none; transform: none;
+}
+
+/* 성공 화면 */
+.am-success {
+  padding: 32px 22px 28px;
+  text-align: center; display: none;
+  flex-direction: column; align-items: center; gap: 12px;
+}
+.am-success.show { display: flex; }
+.am-success-icon {
+  width: 64px; height: 64px; border-radius: 20px;
+  background: linear-gradient(135deg, rgba(22,163,74,.15), rgba(22,163,74,.08));
+  border: 1.5px solid rgba(22,163,74,.35);
+  display: flex; align-items: center; justify-content: center;
+}
+.am-success-title { font-size: 18px; font-weight: 900; color: var(--t0); letter-spacing: -.03em; }
+.am-success-msg { font-size: 13px; color: var(--t1); line-height: 1.6; }
+.am-success-detail {
+  padding: 12px 16px; border-radius: 10px;
+  background: var(--surf); border: 1px solid var(--bdr);
+  font-family: var(--mono); font-size: 10.5px;
+  color: var(--t2); text-align: left; width: 100%;
+  line-height: 1.8;
+}
+.am-success-close {
+  width: 100%; padding: 13px;
+  border-radius: 12px; border: 1.5px solid var(--bdr2);
+  background: var(--surf); color: var(--t0);
+  font-family: var(--sans); font-size: 13px;
+  font-weight: 700; cursor: pointer; transition: all .18s;
+}
+.am-success-close:hover { background: var(--surf2); }
+
+/* 오류 배너 */
+.am-error-banner {
+  padding: 10px 12px; border-radius: 8px;
+  border: 1px solid rgba(220,38,38,.3);
+  background: rgba(220,38,38,.07);
+  font-size: 11.5px; color: var(--danger);
+  display: none;
+}
+.am-error-banner.show { display: block; }
+
+/* 모바일 최적화 */
+@media (max-width: 480px) {
+  #alarm-modal { border-radius: 20px 20px 0 0; max-width: 100%; margin-top: auto; align-self: flex-end; }
+  #alarm-modal-overlay { align-items: flex-end; padding: 0; }
+  #alarm-modal-overlay.open #alarm-modal { transform: translateY(0) scale(1); }
+  #alarm-modal-overlay #alarm-modal { transform: translateY(100%); }
+  #alarm-modal-overlay.open #alarm-modal { transform: translateY(0); }
+  .am-age-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .am-body { padding: 16px 16px; gap: 16px; }
+  .am-header { padding: 16px 16px 13px; }
+}
+</style>
+</head>
+<body>
+<canvas id="rain-canvas"></canvas>
+<div id="flood-flash"></div>
+
+<!-- ═══════════ 알람 신청 모달 ═══════════ -->
+<div id="alarm-modal-overlay" onclick="handleOverlayClick(event)">
+  <div id="alarm-modal">
+
+    <!-- 헤더 -->
+    <div class="am-header">
+      <div class="am-header-left">
+        <div class="am-icon-wrap">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+        </div>
+        <div>
+          <div class="am-title">홍수 대피 알람 신청</div>
+          <div class="am-subtitle">연령·성별 맞춤 대피 시간 경보를 받아보세요</div>
+        </div>
+      </div>
+      <button class="am-close" onclick="closeAlarmModal()" aria-label="닫기">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="1" y1="1" x2="13" y2="13"/><line x1="13" y1="1" x2="1" y2="13"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- 성공 화면 (기본 숨김) -->
+    <div class="am-success" id="am-success">
+      <div class="am-success-icon">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12"/>
+        </svg>
+      </div>
+      <div class="am-success-title">알람 등록 완료</div>
+      <div class="am-success-msg">침수 예보 임계값 도달 시<br>입력하신 번호로 선행 경보를 발송합니다.</div>
+      <div class="am-success-detail" id="am-success-detail"><!-- JS로 채움 --></div>
+      <button class="am-success-close" onclick="closeAlarmModal()">확인</button>
+    </div>
+
+    <!-- 입력 폼 -->
+    <div class="am-body" id="am-form-body">
+
+      <!-- 오류 배너 -->
+      <div class="am-error-banner" id="am-error-banner"></div>
+
+      <!-- 나이대 -->
+      <div>
+        <div class="am-section-label">나이대 선택</div>
+        <div class="am-age-grid" id="am-age-grid">
+          <button class="am-age-btn" data-age="youth" onclick="selectAge(this)">
+            <span class="am-age-emoji am-age-symbol">10대</span>
+            <span class="am-age-label">청소년</span>
+            <span class="am-age-range">10~19세</span>
+          </button>
+          <button class="am-age-btn" data-age="young" onclick="selectAge(this)">
+            <span class="am-age-emoji am-age-symbol">20대</span>
+            <span class="am-age-label">청년</span>
+            <span class="am-age-range">20~39세</span>
+          </button>
+          <button class="am-age-btn" data-age="middle" onclick="selectAge(this)">
+            <span class="am-age-emoji am-age-symbol">40대</span>
+            <span class="am-age-label">중장년</span>
+            <span class="am-age-range">40~59세</span>
+          </button>
+          <button class="am-age-btn" data-age="senior" onclick="selectAge(this)">
+            <span class="am-age-emoji am-age-symbol">60+</span>
+            <span class="am-age-label">노년</span>
+            <span class="am-age-range">60세 이상</span>
+          </button>
+          <button class="am-age-btn" data-age="disabled" onclick="selectAge(this)">
+            <span class="am-age-emoji am-age-symbol">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="12" cy="5" r="2"/><path d="M12 22V12m0 0l-3 5m3-5l3 5"/><path d="M8 17H5a2 2 0 0 1 0-4h3"/>
+              </svg>
+            </span>
+            <span class="am-age-label">거동불편</span>
+            <span class="am-age-range">보행 제한</span>
+          </button>
+          <button class="am-age-btn" data-age="child" onclick="selectAge(this)">
+            <span class="am-age-emoji am-age-symbol">0~9</span>
+            <span class="am-age-label">영유아</span>
+            <span class="am-age-range">0~9세</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 성별 -->
+      <div>
+        <div class="am-section-label">성별 선택</div>
+        <div class="am-gender-grid" id="am-gender-grid">
+          <button class="am-gender-btn" data-gender="male" onclick="selectGender(this)">
+            <span class="am-gender-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="10" cy="14" r="5"/><line x1="19" y1="5" x2="14.14" y2="9.86"/><polyline points="15 5 19 5 19 9"/>
+              </svg>
+            </span>
+            <span class="am-gender-label">남성</span>
+          </button>
+          <button class="am-gender-btn" data-gender="female" onclick="selectGender(this)">
+            <span class="am-gender-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="12" cy="8" r="5"/><line x1="12" y1="13" x2="12" y2="21"/><line x1="9" y1="18" x2="15" y2="18"/>
+              </svg>
+            </span>
+            <span class="am-gender-label">여성</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 예상 대피 시간 프리뷰 -->
+      <div class="am-preview-card" id="am-preview-card">
+        <div class="am-preview-title">예상 대피 정보 — 현재 시나리오 기준</div>
+        <div class="am-preview-row">
+          <span class="am-preview-label">프로파일</span>
+          <span class="am-preview-value" id="ap-profile">—</span>
+        </div>
+        <div class="am-preview-row">
+          <span class="am-preview-label">보행 속도</span>
+          <span class="am-preview-value" id="ap-speed">—</span>
+        </div>
+        <div class="am-preview-row">
+          <span class="am-preview-label">권장 대피 선행 시간</span>
+          <span class="am-preview-value highlight" id="ap-lead">—</span>
+        </div>
+        <div class="am-preview-row">
+          <span class="am-preview-label">알람 발송 기준</span>
+          <span class="am-preview-value" id="ap-trigger">강우 임계값 도달 시</span>
+        </div>
+      </div>
+
+      <!-- 연락처 -->
+      <div>
+        <div class="am-section-label">연락처 입력</div>
+        <div class="am-input-wrap">
+          <span class="am-input-prefix">+82</span>
+          <input class="am-contact-input" id="am-contact" type="tel"
+            placeholder="010-0000-0000" maxlength="13"
+            oninput="onContactInput(this)" />
+        </div>
+        <div class="am-input-hint" id="am-contact-hint">하이픈(-) 포함하여 입력해 주세요</div>
+      </div>
+
+      <!-- 개인정보 동의 -->
+      <label class="am-consent">
+        <input type="checkbox" id="am-consent-chk" onchange="updateSubmitBtn()" />
+        <span class="am-consent-text">
+          <strong>개인정보 수집 및 이용에 동의합니다.</strong><br>
+          수집 항목: 연령대, 성별, 연락처 / 목적: 홍수 대피 경보 알림 발송 / 보유 기간: 서비스 종료 시 즉시 파기
+        </span>
+      </label>
+
+      <!-- 제출 버튼 -->
+        <button class="am-submit-btn" id="am-submit-btn" onclick="submitAlarm()" disabled>
+          알람 등록하기
+        </button>
+
+    </div><!-- /.am-body -->
+  </div><!-- /#alarm-modal -->
+</div><!-- /#alarm-modal-overlay -->
+
+<div id="app">
+  <header>
+    <span class="logo">SafePath</span>
+    <div class="header-tags">
+      <span class="header-tag live">LIVE</span>
+      <span class="header-tag" id="hdr-rain" style="color:var(--warn)">강우 0mm/h</span>
+    </div>
+    <div class="header-right">
+      <button class="hbtn alarm-trigger-btn" onclick="openAlarmModal()">
+        <span class="full-text">알람 신청</span>
+        <span class="short-text">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+        </span>
+      </button>
+      <button class="hbtn" onclick="switchTile()" id="tile-btn">
+        <span class="full-text">지도 전환</span>
+        <span class="short-text">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px">
+            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>
+          </svg>
+        </span>
+      </button>
+      <button class="hbtn" id="gps-btn" onclick="startGPS()" style="color:var(--blue2);border-color:rgba(37,99,235,.35);background:rgba(37,99,235,.08)">
+        <span class="full-text">내 위치</span>
+        <span class="short-text">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px">
+            <circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
+          </svg>
+        </span>
+      </button>
+      <button class="hbtn danger-btn" onclick="clearAll()">
+        <span class="full-text">⟳ 초기화</span>
+        <span class="short-text">⟳</span>
+      </button>
+      <button class="hbtn primary" id="run-btn" onclick="runEvacuation()">
+        <span class="full-text">▶ 경로 계산</span>
+        <span class="short-text">▶</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="body">
+    <!-- 사이드바 (모바일: 드로어) -->
+    <div id="sidebar">
+      <!-- 모바일 드로어 핸들 -->
+      <div id="drawer-handle" onclick="toggleDrawer()">
+        <div class="handle-bar"></div>
+        <div class="handle-label" id="drawer-label">▲ 패널 열기</div>
+      </div>
+
+      <div id="sidebar-scroll">
+        <!-- 침수 시나리오 -->
+        <div class="panel">
+          <div class="panel-title">침수 시나리오</div>
+          <div class="scenario-grid">
+            <div class="scenario-card active" onclick="setScenario('moderate',this)">
+              <span class="sc-icon">35mm</span>
+              <span class="sc-name">중간 강우</span>
+              <span class="sc-desc">35mm/h · 50mm</span>
+            </div>
+            <div class="scenario-card" onclick="setScenario('heavy',this)">
+              <span class="sc-icon">65mm</span>
+              <span class="sc-name">강한 강우</span>
+              <span class="sc-desc">65mm/h · 90mm</span>
+            </div>
+            <div class="scenario-card" onclick="setScenario('extreme',this)">
+              <span class="sc-icon">115mm</span>
+              <span class="sc-name">극한 강우</span>
+              <span class="sc-desc">100년 빈도 115mm/h</span>
+            </div>
+            <div class="scenario-card" onclick="setScenario('custom',this)">
+              <span class="sc-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:inline-block;vertical-align:-2px">
+                  <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+                </svg>
+              </span>
+              <span class="sc-name">직접 설정</span>
+              <span class="sc-desc">슬라이더 조절</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 강우 파라미터 -->
+        <div class="panel">
+          <div class="panel-title">강우 파라미터</div>
+          <div class="slider-row">
+            <div class="slider-lbl">
+              <span class="s-name">강우강도</span>
+              <span class="s-val" id="v-rain">35<small>mm/h</small></span>
+            </div>
+            <input type="range" id="s-rain" min="0" max="130" value="35" oninput="onSlider()">
+          </div>
+          <div class="slider-row">
+            <div class="slider-lbl">
+              <span class="s-name">누적 강우</span>
+              <span class="s-val" id="v-acc">50<small>mm</small></span>
+            </div>
+            <input type="range" id="s-acc" min="0" max="150" value="50" oninput="onSlider()">
+          </div>
+          <div class="slider-row" style="margin-bottom:0">
+            <div class="slider-lbl">
+              <span class="s-name">관거 활용률</span>
+              <span class="s-val" id="v-q">0.68</span>
+            </div>
+            <input type="range" id="s-q" min="0" max="130" value="68" oninput="onSlider()">
+          </div>
+          <div class="risk-bar" style="margin-top:10px;">
+            <div class="risk-seg active" style="background:var(--safe);color:var(--safe)" id="rs-safe"></div>
+            <div class="risk-seg" style="background:var(--warn);color:var(--warn)" id="rs-caution"></div>
+            <div class="risk-seg" style="background:var(--alert);color:var(--alert)" id="rs-warning"></div>
+            <div class="risk-seg" style="background:var(--danger);color:var(--danger)" id="rs-danger"></div>
+          </div>
+          <div style="font-family:var(--mono);font-size:9.5px;color:var(--t2);margin-top:5px">
+            현재 위험 단계: <span id="stage-txt" style="color:var(--safe);font-weight:700">안전</span>
+          </div>
+        </div>
+
+        <!-- 지점 설정 -->
+        <div class="panel">
+          <div class="panel-title">지점 설정</div>
+          <div class="mode-btns">
+            <button class="mode-btn active" id="mb-start" onclick="setMode('start')">출발지 설정</button>
+            <button class="mode-btn" id="mb-highground" onclick="setMode('highground')">고지대 직접 지정</button>
+          </div>
+          <div style="margin-top:8px;font-size:11px;color:var(--t2);line-height:1.6" id="mode-hint">
+            지도를 클릭해 <strong style="color:var(--t0)">출발지</strong>를 설정하세요.<br>
+            목적지 미지정 시 자동으로 가장 가까운 <strong style="color:var(--high)">고지대·건물·대피소</strong>를 탐색합니다.
+          </div>
+          <div style="margin-top:7px;display:flex;gap:5px;flex-wrap:wrap" id="point-status">
+            <span style="font-family:var(--mono);font-size:9.5px;padding:3px 7px;border-radius:5px;background:var(--surf);border:1px solid var(--bdr);color:var(--t2)" id="st-start">출발지: 미설정</span>
+            <span style="font-family:var(--mono);font-size:9.5px;padding:3px 7px;border-radius:5px;background:var(--surf);border:1px solid var(--bdr);color:var(--t2)" id="st-shelter">목적지: 자동(고지대·건물·대피소)</span>
+          </div>
+        </div>
+
+        <!-- 대피자 프로파일 -->
+        <div class="panel" id="profile-panel">
+          <div class="panel-title">대피자 프로파일</div>
+          <div class="profile-grid" id="profile-grid">
+            <button class="profile-card active" id="pc-adult-m" onclick="setProfile('adult_m',this)">
+              <span class="pc-icon">🚶</span>
+              <span class="pc-name">성인 남성</span>
+              <span class="pc-speed">4.8 km/h</span>
+            </button>
+            <button class="profile-card" id="pc-adult-f" onclick="setProfile('adult_f',this)">
+              <span class="pc-icon">🚶‍♀️</span>
+              <span class="pc-name">성인 여성</span>
+              <span class="pc-speed">4.2 km/h</span>
+            </button>
+            <button class="profile-card" id="pc-elder-m" onclick="setProfile('elder_m',this)">
+              <span class="pc-icon">🧓</span>
+              <span class="pc-name">노인 남성</span>
+              <span class="pc-speed">3.0 km/h</span>
+            </button>
+            <button class="profile-card" id="pc-elder-f" onclick="setProfile('elder_f',this)">
+              <span class="pc-icon">👵</span>
+              <span class="pc-name">노인 여성</span>
+              <span class="pc-speed">2.7 km/h</span>
+            </button>
+          </div>
+          <div style="margin-top:7px;font-family:var(--mono);font-size:9px;color:var(--t3);line-height:1.65">
+            Bohannon &amp; Andrews (2011) · 23,111명 메타분석 기반<br>
+            현재: <span id="profile-label" style="color:var(--blue2);font-weight:700">성인 남성 — 4.8km/h (1.33m/s)</span>
+          </div>
+        </div>
+
+        <!-- 다중 에이전트 시뮬레이션 패널 -->
+        <div id="sim-panel">
+          <div class="sim-title">다중 에이전트 시뮬레이션</div>
+
+          <div class="sim-controls">
+            <button class="sim-btn" id="sim-play-btn" onclick="simPlay()">▶ 재생</button>
+            <button class="sim-btn stop-btn" onclick="simStop()">■ 정지</button>
+            <button class="sim-btn" onclick="simReset()">↩ 초기화</button>
+            <div class="speed-btns">
+              <button class="spd-btn active" id="spd-1x" onclick="setSpeed(1)">1×</button>
+              <button class="spd-btn" id="spd-2x" onclick="setSpeed(2)">2×</button>
+              <button class="spd-btn" id="spd-4x" onclick="setSpeed(4)">4×</button>
+            </div>
+          </div>
+
+          <div class="sim-time">
+            <span id="sim-time-cur">0분 0초 경과</span>
+            <span id="sim-time-total">—</span>
+          </div>
+          <div class="sim-progress-wrap" id="sim-progress-wrap">
+            <div class="sim-progress-fill" id="sim-progress-fill" style="width:0%"></div>
+          </div>
+
+          <!-- 에이전트 별 진행 상태 -->
+          <div class="sim-agent-list" id="sim-agent-list" style="margin-top:9px">
+            <!-- JS로 동적 생성 -->
+          </div>
+
+          <!-- 요약 통계 -->
+          <div class="sim-summary" id="sim-summary" style="display:none">
+            <div class="sim-stat">
+              <div class="ss-val" id="ss-done" style="color:var(--high)">0</div>
+              <div class="ss-lbl">완료</div>
+            </div>
+            <div class="sim-stat">
+              <div class="ss-val" id="ss-moving" style="color:var(--safe)">0</div>
+              <div class="ss-lbl">이동중</div>
+            </div>
+            <div class="sim-stat">
+              <div class="ss-val" id="ss-danger" style="color:var(--danger)">0</div>
+              <div class="ss-lbl">위험</div>
+            </div>
+            <div class="sim-stat">
+              <div class="ss-val" id="ss-avgmin">—</div>
+              <div class="ss-lbl">평균(분)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 결과 패널 -->
+        <div id="result-panel">
+          <div class="result-empty" id="result-empty">
+            <div class="icon" style="font-size:32px;opacity:.3">
+              <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
+              </svg>
+            </div>
+            <p>지도를 클릭해 <strong style="color:var(--t0)">출발지</strong>를 설정한 후<br>
+            <strong style="color:var(--t0)">경로 계산</strong> 버튼을 누르세요.<br><br>
+            <span style="font-size:10.5px;color:var(--t3)">500m 내 고층건물 수직대피 우선 탐색<br>Overpass API로 실제 OSM 건물 실시간 반영<br><strong style="color:var(--safe)">v13 동작구 집중 패치</strong> — 대피소 +26개<br>목표: <strong style="color:var(--high)">10분 이내</strong> 대피</span></p>
+          </div>
+          <div class="result-card" id="result-card"></div>
+        </div>
+      </div><!-- /sidebar-scroll -->
+    </div><!-- /sidebar -->
+
+    <!-- 지도 -->
+    <div id="map-container">
+      <div id="map"></div>
+
+      <div class="map-overlay" id="map-info">
+        <span class="info-text" id="map-hint">지도를 클릭해 <strong>출발지</strong>를 설정하세요</span>
+      </div>
+
+      <div class="map-overlay" id="flood-legend">
+        <div class="flood-lbl">침수 위험도</div>
+        <div class="leg-row"><span class="leg-dot" style="background:#22c55e"></span>안전 (0~10cm)</div>
+        <div class="leg-row"><span class="leg-dot" style="background:#eab308"></span>주의 (10~30cm)</div>
+        <div class="leg-row"><span class="leg-dot" style="background:#f97316"></span>경계 (30~50cm)</div>
+        <div class="leg-row"><span class="leg-dot" style="background:#ef4444"></span>위험 (50cm+)</div>
+        <div class="leg-row" style="margin-top:5px;border-top:1px solid var(--bdr);padding-top:5px">
+          <span class="leg-line" style="background:var(--path)"></span>대피 경로
+        </div>
+        <div class="leg-row"><span style="font-size:13px">◎</span>출발지</div>
+        <div class="leg-row" style="margin-top:4px;border-top:1px solid var(--bdr);padding-top:4px">
+          <span style="font-size:11px;color:var(--high);font-weight:700">▲</span>자연고지대
+        </div>
+        <div class="leg-row"><span style="font-size:11px;font-weight:700;color:var(--blue2)">⬛</span>고층건물</div>
+        <div class="leg-row"><span style="font-size:11px;font-weight:700;color:var(--danger)">＋</span>공식대피소</div>
+        <div class="leg-row"><span style="font-size:11px;font-weight:700;color:var(--safe)">■</span>학교·공공시설</div>
+      </div>
+
+      <div class="map-overlay" id="map-legend">
+        <div class="flood-lbl">에이전트</div>
+        <div class="leg-row"><span style="font-family:var(--mono);font-size:9.5px;color:var(--blue2);font-weight:700;min-width:16px">M</span>성인 남성</div>
+        <div class="leg-row"><span style="font-family:var(--mono);font-size:9.5px;color:var(--blue2);font-weight:700;min-width:16px">F</span>성인 여성</div>
+        <div class="leg-row"><span style="font-family:var(--mono);font-size:9.5px;color:var(--high);font-weight:700;min-width:16px">M+</span>노인 남성</div>
+        <div class="leg-row"><span style="font-family:var(--mono);font-size:9.5px;color:var(--high);font-weight:700;min-width:16px">F+</span>노인 여성</div>
+      </div>
+
+      <div id="osm-banner">
+        <div class="osm-spinner"></div>
+        <span class="osm-banner-text" id="osm-banner-text">OSRM 경로 요청 중...</span>
+      </div>
+
+      <!-- 실시간 이동 시간 HUD -->
+      <div id="travel-hud" style="display:none;position:absolute;bottom:80px;left:50%;transform:translateX(-50%);z-index:600;background:rgba(15,23,42,.88);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 20px;color:#fff;font-family:var(--mono);white-space:nowrap;box-shadow:0 4px 20px rgba(0,0,0,.35);">
+        <div style="display:flex;align-items:center;gap:16px;">
+          <div style="text-align:center">
+            <div style="font-size:9px;letter-spacing:.12em;color:#94a3b8;text-transform:uppercase;margin-bottom:2px">경과 시간</div>
+            <div id="hud-elapsed" style="font-size:18px;font-weight:700;color:#60a5fa;letter-spacing:-.02em">0분 00초</div>
+          </div>
+          <div style="width:1px;height:32px;background:rgba(255,255,255,.15)"></div>
+          <div style="text-align:center">
+            <div style="font-size:9px;letter-spacing:.12em;color:#94a3b8;text-transform:uppercase;margin-bottom:2px">잔여 시간</div>
+            <div id="hud-remain" style="font-size:18px;font-weight:700;color:#4ade80;letter-spacing:-.02em">—</div>
+          </div>
+          <div style="width:1px;height:32px;background:rgba(255,255,255,.15)"></div>
+          <div style="text-align:center">
+            <div style="font-size:9px;letter-spacing:.12em;color:#94a3b8;text-transform:uppercase;margin-bottom:2px">이동 속도</div>
+            <div id="hud-speed" style="font-size:18px;font-weight:700;color:#fbbf24;letter-spacing:-.02em">1×</div>
+          </div>
+        </div>
+        <!-- 프로파일별 미니 진행 -->
+        <div id="hud-agents" style="display:flex;gap:8px;margin-top:8px;border-top:1px solid rgba(255,255,255,.1);padding-top:7px;"></div>
+      </div>
+
+      <div id="loading" class="hidden">
+        <div class="spinner"></div>
+        <div class="loading-text" id="loading-text">경로 계산 중...</div>
+        <div class="loading-sub" id="loading-sub">실제 도보 경로 탐색 중</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+
+/* =========================================================
+   0. 빗방울 파티클
+   ========================================================= */
+(function() {
+  const c = document.getElementById('rain-canvas');
+  const ctx = c.getContext('2d');
+  let w, h, drops = [];
+  function spawn() { return { x: Math.random()*w, y: Math.random()*-h, l: 7+Math.random()*16, v: 4+Math.random()*6, o: .07+Math.random()*.22 }; }
+  function resize() { w=c.width=innerWidth; h=c.height=innerHeight; drops=Array.from({length:Math.min(130,Math.floor(w/10))},spawn); }
+  function frame() {
+    ctx.clearRect(0,0,w,h);
+    drops.forEach(d => {
+      ctx.globalAlpha=d.o; ctx.strokeStyle='#93c5fd'; ctx.lineWidth=.5;
+      ctx.beginPath(); ctx.moveTo(d.x,d.y); ctx.lineTo(d.x-.7,d.y+d.l); ctx.stroke();
+      d.y+=d.v; d.x-=.25;
+      if(d.y>h+20) Object.assign(d,spawn(),{y:-10});
+    });
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize',resize); resize(); frame();
+})();
+
+/* =========================================================
+   1. 데이터: 침수 취약 지점
+   ========================================================= */
+const FLOOD_ZONES = [
+  { lat:37.4993, lng:126.9437, depth:55, name:'상도3동', factor:'저지대·불투수 62%' },
+  { lat:37.4975, lng:126.9455, depth:48, name:'상도2동', factor:'저지대·침수이력' },
+  { lat:37.5120, lng:126.9340, depth:42, name:'노량진1동', factor:'불투수 61%·관거노후' },
+  { lat:37.5000, lng:126.9390, depth:38, name:'상도3동 하단', factor:'저지대' },
+  { lat:37.4965, lng:126.9460, depth:25, name:'상도4동', factor:'관거 노후' },
+  { lat:37.4900, lng:126.9780, depth:33, name:'사당2동', factor:'불투수 56%' },
+  { lat:37.4920, lng:126.9760, depth:20, name:'사당1동', factor:'저지대' },
+  { lat:37.4842, lng:126.9293, depth:78, name:'신림동', factor:'저지대·반지하·침수이력' },
+  { lat:37.4820, lng:126.9310, depth:62, name:'신림동 하단', factor:'반지하·저지대' },
+  { lat:37.4858, lng:126.9275, depth:45, name:'조원동', factor:'침수이력 다수' },
+  { lat:37.4790, lng:126.9350, depth:30, name:'봉천동', factor:'불투수율 높음' },
+  { lat:37.5264, lng:126.8963, depth:40, name:'영등포동', factor:'저지대·한강 인접' },
+  { lat:37.5220, lng:126.8990, depth:52, name:'도림동', factor:'안양천 범람위험' },
+  { lat:37.5190, lng:126.9050, depth:35, name:'신길동', factor:'저지대' },
+  { lat:37.4953, lng:126.8874, depth:44, name:'구로동', factor:'불투수 62%·관거노후' },
+  { lat:37.4930, lng:126.8890, depth:38, name:'구로3동', factor:'침수이력' },
+  { lat:37.5170, lng:126.8666, depth:36, name:'신월동', factor:'저지대·분지형 지형' },
+  { lat:37.5180, lng:126.8520, depth:28, name:'목동', factor:'불투수율' },
+  /* ── v13 추가: 동작구 침수 취약 지점 ── */
+  { lat:37.5160, lng:126.9420, depth:45, name:'노량진2동', factor:'저지대·불투수 58%·관거 노후' },
+  { lat:37.5175, lng:126.9380, depth:38, name:'노량진3동', factor:'저지대·침수이력' },
+  { lat:37.5190, lng:126.9360, depth:32, name:'노량진4동', factor:'불투수율 높음·관거 노후' },
+  { lat:37.5200, lng:126.9330, depth:28, name:'노량진5동', factor:'저지대' },
+  { lat:37.5240, lng:126.9450, depth:52, name:'동작동 한강변', factor:'한강 인접·저지대·침수이력' },
+  { lat:37.5260, lng:126.9510, depth:44, name:'이촌1동 인접', factor:'한강변 저지대·범람위험' },
+  { lat:37.5050, lng:126.9480, depth:30, name:'흑석2동 저지대', factor:'저지대·불투수 55%' },
+  { lat:37.5020, lng:126.9450, depth:22, name:'흑석3동 하단', factor:'관거 노후·저지대' },
+  { lat:37.5010, lng:126.9340, depth:35, name:'상도1동 저지대', factor:'저지대·침수이력·불투수 60%' },
+  { lat:37.4980, lng:126.9310, depth:28, name:'상도1동 하단', factor:'저지대' },
+];
+
+/* ─── 대피 안전 지점 (고지대 + 고층빌딩 + 공공대피소) ─── */
+/* type: 'highground'=자연고지대, 'building'=고층건물(3층+), 'shelter'=공식대피소, 'school'=학교/공공시설 */
+const HIGH_GROUNDS = [
+  /* 자연 고지대 */
+  { lat:37.5070, lng:126.9600, name:'흑석동 고지대', elev:52, capacity:800,  type:'highground', floors:null },
+  { lat:37.5090, lng:126.9540, name:'본동 고지대',   elev:45, capacity:500,  type:'highground', floors:null },
+  { lat:37.4840, lng:126.9830, name:'사당5동 고지대', elev:61, capacity:600,  type:'highground', floors:null },
+  { lat:37.4810, lng:126.9890, name:'관악산 진입부', elev:75, capacity:1200, type:'highground', floors:null },
+  { lat:37.5150, lng:126.9500, name:'노량진 고지대', elev:38, capacity:400,  type:'highground', floors:null },
+  { lat:37.4760, lng:126.9520, name:'낙성대 고지대', elev:55, capacity:700,  type:'highground', floors:null },
+  { lat:37.4700, lng:126.9620, name:'서울대 정문 고지대', elev:68, capacity:2000, type:'highground', floors:null },
+  { lat:37.5300, lng:126.8950, name:'영등포구 고지대', elev:35, capacity:500, type:'highground', floors:null },
+  { lat:37.5050, lng:126.8700, name:'구로 고지대',   elev:42, capacity:600,  type:'highground', floors:null },
+  { lat:37.5250, lng:126.8600, name:'양천구 고지대', elev:40, capacity:450,  type:'highground', floors:null },
+  { lat:37.4640, lng:126.9250, name:'관악구 남부 고지대', elev:80, capacity:900, type:'highground', floors:null },
+  { lat:37.5600, lng:126.9393, name:'용산구 고지대', elev:30, capacity:1000, type:'highground', floors:null },
+  /* ── v13 추가: 동작구 자연 고지대 ── */
+  { lat:37.5160, lng:126.9500, name:'노량진2동 고지대', elev:34, capacity:400, type:'highground', floors:null },
+  { lat:37.5210, lng:126.9460, name:'노량진5동 고지대', elev:36, capacity:350, type:'highground', floors:null },
+  { lat:37.5250, lng:126.9400, name:'노량진6동 고지대', elev:40, capacity:450, type:'highground', floors:null },
+  { lat:37.5110, lng:126.9530, name:'흑석1동 고지대',  elev:48, capacity:500, type:'highground', floors:null },
+  { lat:37.5030, lng:126.9430, name:'흑석4동 고지대',  elev:44, capacity:400, type:'highground', floors:null },
+  { lat:37.5050, lng:126.9350, name:'상도1동 고지대',  elev:32, capacity:300, type:'highground', floors:null },
+  { lat:37.5290, lng:126.9480, name:'동작동 고지대',   elev:38, capacity:500, type:'highground', floors:null },
+  /* 고층 건물 (3층 이상 RC조 — 수직대피 가능) */
+  { lat:37.5005, lng:126.9386, name:'상도동 현대아파트 (15F)', elev:20, capacity:600,  type:'building', floors:15 },
+  { lat:37.4970, lng:126.9445, name:'상도더샵 아파트 (20F)',  elev:22, capacity:800,  type:'building', floors:20 },
+  { lat:37.5133, lng:126.9347, name:'노량진 롯데캐슬 (25F)',  elev:18, capacity:1000, type:'building', floors:25 },
+  { lat:37.5218, lng:126.8993, name:'영등포 타임스퀘어 (8F)', elev:15, capacity:2000, type:'building', floors:8  },
+  { lat:37.5262, lng:126.8957, name:'영등포구청 (5F)',        elev:16, capacity:500,  type:'building', floors:5  },
+  { lat:37.4845, lng:126.9295, name:'신림 e편한세상 (23F)',   elev:19, capacity:900,  type:'building', floors:23 },
+  { lat:37.4963, lng:126.8878, name:'구로 디지털단지 타워 (12F)', elev:20, capacity:1200, type:'building', floors:12 },
+  { lat:37.5175, lng:126.8672, name:'신월 코오롱 하늘채 (18F)', elev:17, capacity:700, type:'building', floors:18 },
+  { lat:37.5510, lng:126.9490, name:'한강대교 북단 한강타워 (7F)', elev:12, capacity:400, type:'building', floors:7 },
+  { lat:37.4958, lng:126.9615, name:'흑석한강공원 관리빌딩 (4F)', elev:14, capacity:300, type:'building', floors:4 },
+  /* v12 추가: 도심 고밀도 고층건물 */
+  { lat:37.5000, lng:126.9500, name:'흑석역 인근 고층 오피스텔 (18F)', elev:18, capacity:700, type:'building', floors:18 },
+  { lat:37.5140, lng:126.9410, name:'노량진역 인근 주상복합 (22F)',    elev:17, capacity:900, type:'building', floors:22 },
+  { lat:37.5060, lng:126.9310, name:'상도역 인근 아파트 (19F)',        elev:19, capacity:800, type:'building', floors:19 },
+  { lat:37.5230, lng:126.9000, name:'영등포시장 인근 오피스 (12F)',    elev:14, capacity:600, type:'building', floors:12 },
+  { lat:37.5180, lng:126.9100, name:'신길역 주상복합 (15F)',           elev:16, capacity:700, type:'building', floors:15 },
+  { lat:37.4860, lng:126.9390, name:'봉천역 인근 주상복합 (17F)',      elev:20, capacity:750, type:'building', floors:17 },
+  { lat:37.4920, lng:126.9270, name:'서울대입구역 오피스텔 (14F)',     elev:22, capacity:600, type:'building', floors:14 },
+  { lat:37.5270, lng:126.9050, name:'대방역 인근 아파트 (20F)',        elev:15, capacity:850, type:'building', floors:20 },
+  { lat:37.5100, lng:126.9620, name:'흑석동 현대아파트 (12F)',         elev:30, capacity:500, type:'building', floors:12 },
+  { lat:37.5050, lng:126.9250, name:'신대방역 복합건물 (10F)',         elev:19, capacity:450, type:'building', floors:10 },
+  /* ── v13 추가: 동작구 고층 건물 (수직대피) ── */
+  /* 공백① 노량진2~5동 */
+  { lat:37.5165, lng:126.9430, name:'노량진2동 주상복합 (16F)',         elev:18, capacity:650, type:'building', floors:16 },
+  { lat:37.5180, lng:126.9400, name:'노량진3동 오피스텔 (20F)',         elev:17, capacity:800, type:'building', floors:20 },
+  { lat:37.5195, lng:126.9370, name:'노량진4동 아파트 (18F)',           elev:19, capacity:700, type:'building', floors:18 },
+  { lat:37.5205, lng:126.9345, name:'노량진5동 주상복합 (14F)',         elev:20, capacity:550, type:'building', floors:14 },
+  { lat:37.5215, lng:126.9310, name:'노량진역 북측 오피스텔 (22F)',     elev:18, capacity:900, type:'building', floors:22 },
+  /* 공백② 흑석동 중심부 */
+  { lat:37.5060, lng:126.9580, name:'중앙대학교 법학관 (8F)',           elev:35, capacity:1200, type:'building', floors:8  },
+  { lat:37.5075, lng:126.9555, name:'흑석동 롯데캐슬 (24F)',            elev:28, capacity:950, type:'building', floors:24 },
+  { lat:37.5045, lng:126.9520, name:'흑석2동 SK뷰 아파트 (20F)',        elev:22, capacity:800, type:'building', floors:20 },
+  { lat:37.5025, lng:126.9495, name:'흑석3동 래미안 (18F)',             elev:20, capacity:720, type:'building', floors:18 },
+  { lat:37.5010, lng:126.9540, name:'흑석동 e편한세상 (15F)',           elev:24, capacity:600, type:'building', floors:15 },
+  /* 공백③ 상도1동 */
+  { lat:37.5045, lng:126.9355, name:'상도1동 힐스테이트 (19F)',         elev:21, capacity:750, type:'building', floors:19 },
+  { lat:37.5025, lng:126.9320, name:'상도1동 현대아파트 (15F)',         elev:22, capacity:600, type:'building', floors:15 },
+  { lat:37.5065, lng:126.9280, name:'상도1동 삼성래미안 (17F)',         elev:23, capacity:680, type:'building', floors:17 },
+  /* 공백④ 동작동·한강변 */
+  { lat:37.5295, lng:126.9490, name:'동작역 인근 주상복합 (21F)',       elev:16, capacity:850, type:'building', floors:21 },
+  { lat:37.5280, lng:126.9530, name:'이수역 오피스텔 (18F)',            elev:17, capacity:700, type:'building', floors:18 },
+  { lat:37.5260, lng:126.9560, name:'사평대로 주상복합 (20F)',          elev:15, capacity:800, type:'building', floors:20 },
+  /* 공식 홍수 대피소 (서울시 지정) */
+  { lat:37.5155, lng:126.9395, name:'노량진 초등학교 대피소', elev:24, capacity:1500, type:'shelter', floors:3 },
+  { lat:37.5030, lng:126.9295, name:'상도 종합사회복지관',    elev:22, capacity:800,  type:'shelter', floors:4 },
+  { lat:37.4850, lng:126.9780, name:'사당 문화체육관',        elev:40, capacity:2000, type:'shelter', floors:3 },
+  { lat:37.4765, lng:126.9525, name:'낙성대 주민센터',        elev:50, capacity:600,  type:'shelter', floors:3 },
+  { lat:37.5295, lng:126.8940, name:'영등포 복지관',          elev:18, capacity:1200, type:'shelter', floors:4 },
+  { lat:37.4830, lng:126.9310, name:'신림 주민센터 (3F)',     elev:20, capacity:700,  type:'shelter', floors:3 },
+  { lat:37.4955, lng:126.8880, name:'구로구 종합복지관',      elev:21, capacity:900,  type:'shelter', floors:4 },
+  /* ── v13 추가: 동작구 공식 대피소 ── */
+  { lat:37.5170, lng:126.9440, name:'노량진2동 주민센터 (3F)',          elev:20, capacity:600,  type:'shelter', floors:3 },
+  { lat:37.5200, lng:126.9380, name:'노량진4동 주민센터 (3F)',          elev:22, capacity:600,  type:'shelter', floors:3 },
+  { lat:37.5225, lng:126.9340, name:'노량진복지관 (4F)',                elev:21, capacity:1000, type:'shelter', floors:4 },
+  { lat:37.5055, lng:126.9560, name:'흑석2동 주민센터 (3F)',            elev:28, capacity:500,  type:'shelter', floors:3 },
+  { lat:37.5020, lng:126.9460, name:'흑석4동 주민센터 (3F)',            elev:25, capacity:500,  type:'shelter', floors:3 },
+  { lat:37.5040, lng:126.9340, name:'상도1동 주민센터 (3F)',            elev:22, capacity:600,  type:'shelter', floors:3 },
+  { lat:37.5300, lng:126.9470, name:'동작1동 주민센터 (3F)',            elev:19, capacity:500,  type:'shelter', floors:3 },
+  { lat:37.5280, lng:126.9510, name:'동작2동(이수) 주민센터 (3F)',      elev:18, capacity:500,  type:'shelter', floors:3 },
+  { lat:37.5100, lng:126.9430, name:'동작구 보건소 (4F)',               elev:24, capacity:800,  type:'shelter', floors:4 },
+  /* 학교 */
+  { lat:37.5080, lng:126.9560, name:'동작고등학교 (4F)',      elev:30, capacity:1000, type:'school', floors:4 },
+  { lat:37.4840, lng:126.9290, name:'신림중학교 (4F)',        elev:22, capacity:900,  type:'school', floors:4 },
+  { lat:37.5285, lng:126.8960, name:'영등포여고 (4F)',        elev:18, capacity:1100, type:'school', floors:4 },
+  { lat:37.5175, lng:126.9060, name:'신길중학교 (3F)',        elev:19, capacity:800,  type:'school', floors:3 },
+  /* ── v13 추가: 동작구 학교 대피소 ── */
+  { lat:37.5155, lng:126.9450, name:'노량진초등학교 (4F)',              elev:22, capacity:900,  type:'school', floors:4 },
+  { lat:37.5185, lng:126.9390, name:'노량진중학교 (4F)',               elev:21, capacity:1000, type:'school', floors:4 },
+  { lat:37.5220, lng:126.9320, name:'동양중학교 (4F)',                 elev:20, capacity:900,  type:'school', floors:4 },
+  { lat:37.5060, lng:126.9570, name:'흑석초등학교 (4F)',               elev:32, capacity:800,  type:'school', floors:4 },
+  { lat:37.5030, lng:126.9490, name:'서울흑석중학교 (4F)',             elev:26, capacity:950,  type:'school', floors:4 },
+  { lat:37.5040, lng:126.9370, name:'상도초등학교 (4F)',               elev:24, capacity:800,  type:'school', floors:4 },
+  { lat:37.5055, lng:126.9310, name:'상도중학교 (4F)',                 elev:23, capacity:950,  type:'school', floors:4 },
+  { lat:37.5310, lng:126.9460, name:'동작고등학교 본관 (5F)',          elev:20, capacity:1200, type:'school', floors:5 },
+  { lat:37.5270, lng:126.9500, name:'이수중학교 (4F)',                 elev:19, capacity:900,  type:'school', floors:4 },
+];
+
+/* ─── 보행 프로파일 ─── */
+const WALK_PROFILES = {
+  adult_m: { label:'성인 남성', icon:'🚶',  color:'#2563eb', speedKph:4.8, speedMs:1.33, ref:'Bohannon 2011' },
+  adult_f: { label:'성인 여성', icon:'🚶‍♀️', color:'#7c3aed', speedKph:4.2, speedMs:1.17, ref:'Bohannon 2011' },
+  elder_m: { label:'노인 남성', icon:'🧓',  color:'#ca8a04', speedKph:3.0, speedMs:0.84, ref:'Ye et al. 2012' },
+  elder_f: { label:'노인 여성', icon:'👵',  color:'#ea580c', speedKph:2.7, speedMs:0.75, ref:'Steffen 2002' },
+};
+
+/* =========================================================
+   2. 지도 초기화 (타일 2개만)
+   ========================================================= */
+const map = L.map('map', { center:[37.5100,126.9430], zoom:14, zoomControl:true, attributionControl:true });
+
+const TILE_SOURCES = [
+  { url:'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',                          opts:{subdomains:'abc',maxZoom:19}, label:'OpenStreetMap' },
+  { url:'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',              opts:{subdomains:'abcd',maxZoom:19}, label:'CartoDB Light' },
+];
+
+let tileLayerObj = null;
+let tileSourceIdx = 0;
+
+function tryLoadTile(idx) {
+  if (idx >= TILE_SOURCES.length) {
+    document.getElementById('map-hint').innerHTML = '⚠ 지도 타일 로드 실패';
+    return;
+  }
+  if (tileLayerObj) { map.removeLayer(tileLayerObj); }
+  const src = TILE_SOURCES[idx];
+  tileLayerObj = L.tileLayer(src.url, src.opts);
+  let loaded = false;
+  tileLayerObj.on('tileload', () => { if (!loaded) { loaded = true; } });
+  tileLayerObj.on('tileerror', () => { if (!loaded) { tryLoadTile(idx+1); } });
+  tileLayerObj.addTo(map);
+}
+tryLoadTile(0);
+
+function switchTile() {
+  tileSourceIdx = (tileSourceIdx + 1) % TILE_SOURCES.length;
+  const src = TILE_SOURCES[tileSourceIdx];
+  if (tileLayerObj) map.removeLayer(tileLayerObj);
+  tileLayerObj = L.tileLayer(src.url, src.opts).addTo(map);
+  const btn = document.getElementById('tile-btn');
+  btn.querySelector('.full-text').textContent = src.label;
+  setTimeout(() => { btn.querySelector('.full-text').textContent = '지도 전환'; }, 2500);
+}
+
+map.on('mousemove', e => {
+  document.getElementById('map-hint').innerHTML =
+    `<strong>${e.latlng.lat.toFixed(4)}°N ${e.latlng.lng.toFixed(4)}°E</strong> · 클릭으로 출발지 설정`;
+});
+map.on('click', onMapClick);
+
+/* =========================================================
+   3. 상태
+   ========================================================= */
+const state = {
+  mode: 'start',
+  startMarker: null, startLatLng: null,
+  customHighground: null, customHighgroundMarker: null,
+  pathLayer: null, pathArrowLayers: [],
+  floodLayers: [], highgroundMarkers: [],
+  scenario: 'moderate',
+  rain: 35, acc: 50, q: 68,
+  waterPolygons: [],
+  routePath: [], routeDistances: [], totalDistM: 0,
+  profile: 'adult_m',
+  gpsWatchId: null, gpsMarker: null, gpsAccCircle: null, gpsTracking: false,
+  /* 다중 에이전트 시뮬레이션 */
+  sim: {
+    playing: false, speed: 1, rafId: null, lastTs: null,
+    t: 0, totalTimeSec: 0,
+    agents: [], /* { key, label, icon, color, speedMs, marker, t_done } */
+  },
+};
+
+const SCENARIOS = {
+  moderate: { rain:35, acc:50, q:68 },
+  heavy:    { rain:65, acc:90, q:96 },
+  extreme:  { rain:110, acc:130, q:120 },
+  custom:   null,
+};
+
+/* =========================================================
+   4. 시나리오 / 슬라이더
+   ========================================================= */
+function setScenario(key, el) {
+  document.querySelectorAll('.scenario-card').forEach(c=>c.classList.remove('active'));
+  el.classList.add('active'); state.scenario = key;
+  if (key !== 'custom' && SCENARIOS[key]) {
+    const s = SCENARIOS[key];
+    document.getElementById('s-rain').value = s.rain;
+    document.getElementById('s-acc').value  = s.acc;
+    document.getElementById('s-q').value    = s.q;
+    state.rain=s.rain; state.acc=s.acc; state.q=s.q;
+  }
+  onSlider(false); renderFloodZones();
+}
+
+function onSlider(custom=true) {
+  state.rain = +document.getElementById('s-rain').value;
+  state.acc  = +document.getElementById('s-acc').value;
+  state.q    = +document.getElementById('s-q').value;
+  document.getElementById('v-rain').innerHTML = `${state.rain}<small>mm/h</small>`;
+  document.getElementById('v-acc').innerHTML  = `${state.acc}<small>mm</small>`;
+  document.getElementById('v-q').textContent  = (state.q/100).toFixed(2);
+  document.getElementById('hdr-rain').textContent = `강우 ${state.rain}mm/h`;
+  updateRiskStage();
+  if (custom) {
+    document.querySelectorAll('.scenario-card').forEach((c,i)=>{ if(i===3) c.classList.add('active'); else c.classList.remove('active'); });
+    state.scenario='custom';
+  }
+  renderFloodZones();
+}
+
+function computeStage() {
+  const rain=state.rain, qR=state.q/100;
+  if (rain>=80 && qR>=.95) return 'danger';
+  if (rain>=50 && qR>=.75) return 'warning';
+  if (rain>=20 && qR>=.5)  return 'caution';
+  return 'safe';
+}
+
+function updateRiskStage() {
+  const stage = computeStage();
+  const stages=['safe','caution','warning','danger'];
+  const labels={safe:'안전',caution:'주의',warning:'경계',danger:'위험'};
+  const colors={safe:'var(--safe)',caution:'var(--warn)',warning:'var(--alert)',danger:'var(--danger)'};
+  stages.forEach(s => {
+    document.getElementById('rs-'+s).classList.toggle('active', stages.indexOf(s)<=stages.indexOf(stage));
+  });
+  const txt=document.getElementById('stage-txt');
+  txt.textContent=labels[stage]; txt.style.color=colors[stage];
+  document.getElementById('hdr-rain').style.color=colors[stage];
+}
+
+/* =========================================================
+   5. 침수 구역 렌더링
+   ========================================================= */
+function depthMult() { return Math.min(2.0, 0.3+state.rain/65); }
+
+function getFloodColor(d) {
+  if (d<10) return null;
+  if (d<30) return {fill:'#eab308',opacity:.33};
+  if (d<50) return {fill:'#f97316',opacity:.43};
+  return {fill:'#ef4444',opacity:.53};
+}
+
+function renderFloodZones() {
+  state.floodLayers.forEach(l=>map.removeLayer(l)); state.floodLayers=[];
+  const mult=depthMult();
+  FLOOD_ZONES.forEach(z => {
+    const depth=z.depth*mult, cfg=getFloodColor(depth);
+    if (!cfg) return;
+    const r=200+depth*3;
+    const c=L.circle([z.lat,z.lng],{radius:r,fillColor:cfg.fill,color:cfg.fill,weight:1,fillOpacity:cfg.opacity,opacity:.6}).addTo(map);
+    c.bindPopup(`<strong>${z.name}</strong><br>예상 수심: <strong style="color:${cfg.fill}">${Math.round(depth)}cm</strong><br>취약 요인: ${z.factor}`);
+    state.floodLayers.push(c);
+  });
+}
+
+function getFloodLevel(lat, lng) {
+  const mult=depthMult(); let maxL=0;
+  const cosLat=Math.cos(lat*Math.PI/180);
+  for (const z of FLOOD_ZONES) {
+    const dlat=(lat-z.lat)*111320, dlng=(lng-z.lng)*111320*cosLat;
+    const distSq=dlat*dlat+dlng*dlng;
+    const r=(200+z.depth*3)*mult;
+    if (distSq<r*r) {
+      const depth=z.depth*mult*(1-Math.sqrt(distSq)/r);
+      if (depth>=50) { maxL=3; break; }
+      else if (depth>=30) maxL=Math.max(maxL,2);
+      else if (depth>=10) maxL=Math.max(maxL,1);
+    }
+  }
+  return maxL;
+}
+
+/* =========================================================
+   6. 대피 지점 마커 렌더링 (고지대 + 건물 + 대피소)
+   ========================================================= */
+function getShelterIcon(s) {
+  const cfg = {
+    highground: { sym:'⛰️', bg:'rgba(124,58,237,.18)', border:'#7c3aed', glow:'rgba(124,58,237,.45)' },
+    building:   { sym:'🏢', bg:'rgba(37,99,235,.18)',  border:'#2563eb', glow:'rgba(37,99,235,.45)'  },
+    shelter:    { sym:'🏥', bg:'rgba(22,163,74,.18)',   border:'#16a34a', glow:'rgba(22,163,74,.45)'  },
+    school:     { sym:'🏫', bg:'rgba(202,138,4,.18)',   border:'#ca8a04', glow:'rgba(202,138,4,.45)'  },
+  };
+  const c = cfg[s.type] || cfg.highground;
+  return L.divIcon({
+    html:`<div style="width:32px;height:32px;border-radius:7px;background:${c.bg};border:2px solid ${c.border};display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px ${c.glow};font-size:16px;line-height:1;">${c.sym}</div>`,
+    className:'', iconSize:[32,32], iconAnchor:[16,16]
+  });
+}
+
+function getShelterPopup(s) {
+  const typeLabel = { highground:'자연 고지대', building:'고층 건물 (수직대피)', shelter:'공식 홍수 대피소', school:'학교·공공시설' };
+  const typeColor = { highground:'#7c3aed', building:'#2563eb', shelter:'#16a34a', school:'#ca8a04' };
+  const c = typeColor[s.type]||'#64748b';
+  const floorStr = s.floors ? `<br>건물 층수: <strong style="color:${c}">${s.floors}층</strong>` : '';
+  return `<strong>${s.name}</strong><br><span style="color:${c};font-size:10px">${typeLabel[s.type]||''}</span><br>고도/높이: <strong style="color:${c}">${s.elev}m</strong>${floorStr}<br>수용 인원: ${s.capacity.toLocaleString()}명`;
+}
+
+function renderHighgrounds() {
+  state.highgroundMarkers.forEach(m=>map.removeLayer(m)); state.highgroundMarkers=[];
+  HIGH_GROUNDS.forEach(s => {
+    const m = L.marker([s.lat, s.lng], { icon: getShelterIcon(s) }).addTo(map);
+    m.bindPopup(getShelterPopup(s));
+    state.highgroundMarkers.push(m);
+  });
+}
+
+/* =========================================================
+   7. 클릭 핸들러
+   ========================================================= */
+function setMode(mode) {
+  state.mode = mode;
+  document.getElementById('mb-start').classList.toggle('active', mode==='start');
+  document.getElementById('mb-highground').classList.toggle('active', mode==='highground');
+  document.getElementById('mode-hint').innerHTML = mode==='start'
+    ? '지도를 클릭해 <strong style="color:var(--t0)">출발지</strong>를 설정하세요.'
+    : '지도를 클릭해 <strong style="color:var(--high)">대피 목적지</strong>(고지대·건물·대피소)를 직접 지정하세요.';
+}
+
+function onMapClick(e) {
+  if (state.mode==='start') setStart(e.latlng);
+  else setCustomHighground(e.latlng);
+}
+
+function setStart(latlng) {
+  if (state.startMarker) map.removeLayer(state.startMarker);
+  const icon=L.divIcon({html:`<div style="width:32px;height:32px;border-radius:50%;background:rgba(59,130,246,.2);border:2.5px solid #3b82f6;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px rgba(59,130,246,.5)"><svg width="12" height="12" viewBox="0 0 24 24" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"><circle cx="12" cy="12" r="6"/></svg></div>`,className:'',iconSize:[32,32],iconAnchor:[16,16]});
+  state.startMarker=L.marker(latlng,{icon}).addTo(map);
+  state.startLatLng=latlng;
+  document.getElementById('st-start').textContent=`출발: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`;
+  document.getElementById('st-start').style.color='var(--blue2)';
+  document.getElementById('map-hint').innerHTML='<strong style="color:#facc15">경로 계산 중...</strong>';
+  /* 모바일: 드로어 열린 경우 닫기 */
+  closeMobileDrawer();
+  setTimeout(()=>runEvacuation(), 100);
+}
+
+function setCustomHighground(latlng) {
+  if (state.customHighgroundMarker) map.removeLayer(state.customHighgroundMarker);
+  const icon=L.divIcon({html:`<div style="width:30px;height:30px;border-radius:50%;background:rgba(124,58,237,.2);border:2.5px solid #7c3aed;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px rgba(124,58,237,.5)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-linecap="round"><polyline points="22 12 18 20 6 20 2 12 12 2 22 12"/></svg></div>`,className:'',iconSize:[30,30],iconAnchor:[15,15]});
+  state.customHighgroundMarker=L.marker(latlng,{icon}).addTo(map);
+  state.customHighground=latlng;
+  document.getElementById('st-shelter').textContent=`목적지: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`;
+  document.getElementById('st-shelter').style.color='var(--high)';
+}
+
+/* =========================================================
+   8. 유틸
+   ========================================================= */
+function showOSMBanner(show, text) {
+  const el=document.getElementById('osm-banner');
+  el.classList.toggle('show', show);
+  if (text) document.getElementById('osm-banner-text').textContent=text;
+}
+function showLoading(show,text,sub){
+  const el=document.getElementById('loading');
+  el.classList.toggle('hidden',!show);
+  if(text)document.getElementById('loading-text').textContent=text;
+  if(sub)document.getElementById('loading-sub').textContent=sub;
+}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+
+function haversine(lat1,lng1,lat2,lng2){
+  const R=6371000, φ1=lat1*Math.PI/180, φ2=lat2*Math.PI/180;
+  const Δφ=(lat2-lat1)*Math.PI/180, Δλ=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(Δφ/2)**2+Math.cos(φ1)*Math.cos(φ2)*Math.sin(Δλ/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+/* =========================================================
+   v12 대피 목적지 탐색 — "가장 가까운 안전지점" 우선 전략
+   =========================================================
+ * 핵심 원칙:
+ *   1. 반경 500m 이내 5층+ 건물 → 수직대피 최우선
+ *   2. 없으면 반경 800m 고지대/학교 탐색
+ *   3. 최후 수단으로만 먼 공식 대피소 선택
+ *   4. Overpass API로 실제 OSM 고층건물 실시간 보완
+ *
+ * 목표: 평균 대피시간 20분 → 10분 이하
+ * ======================================================== */
+
+const MAX_EVAC_MINUTES = 10; /* v12: 목표 10분 이내 */
+const VERTICAL_EVAC_RADIUS_M = 500; /* 수직대피 우선 탐색 반경 */
+
+/* 프로파일별 최대 도보 거리(m) = 속도(m/s) × MAX분 × 60초 */
+function maxReachM() {
+  const profile = WALK_PROFILES[state.profile] || WALK_PROFILES.adult_m;
+  return profile.speedMs * MAX_EVAC_MINUTES * 60;
+}
+
+/* ─── v12 스코어링: 거리 최우선 + 수직대피 강력 보너스 ─── */
+function scoreCandidate(s, latlng, dist, stage) {
+  /* 거리 자체가 기본 스코어 — 무조건 가까울수록 유리 */
+  let score = dist;
+
+  /* 수직대피 가능 건물: 가까울수록 압도적 보너스 */
+  if (s.type === 'building') {
+    if (s.floors >= 10)      score *= 0.35; /* 10층+ 고층: 최우선 */
+    else if (s.floors >= 5)  score *= 0.45; /* 5~9층: 강력 우선 */
+    else                     score *= 0.60; /* 3~4층: 우선 */
+  }
+  /* 자연 고지대: 고도에 따라 차등 — 하지만 건물보다는 후순위 */
+  else if (s.type === 'highground') {
+    const elevFactor = 1.0 - Math.min(0.35, (s.elev - 15) / 150);
+    score *= elevFactor * 0.70; /* 건물보다 우선도 낮음 */
+  }
+  /* 학교/공공시설: 중간 우선도 */
+  else if (s.type === 'school') {
+    score *= 0.55;
+  }
+  /* 공식 대피소: 마지막 수단 (멀어도 공식이라는 패널티 제거) */
+  else if (s.type === 'shelter') {
+    score *= 0.58;
+  }
+
+  /* 위험·경계 단계: 수직대피(건물) 보너스 대폭 강화 */
+  if ((stage === 'danger' || stage === 'warning') && s.floors && s.floors >= 3) {
+    score *= 0.50; /* 위험 상황 고층건물 추가 50% 할인 */
+  }
+
+  /* 저지대 건물 없는 지점 패널티 */
+  if (s.elev < 15 && !s.floors) score *= 1.8;
+
+  return score;
+}
+
+/* ─── Overpass API: 실제 OSM 고층건물 실시간 탐색 ─── */
+async function fetchOverpassBuildings(latlng, radiusM) {
+  /* v13: 도심 밀집지역 타임아웃 방지 — 반경 최대 400m, 결과 상한 15개 */
+  const clampedRadius = Math.min(radiusM, 400);
+  const query = `
+    [out:json][timeout:8];
+    (
+      way["building"]["building:levels"~"^([5-9]|[1-9][0-9]+)$"](around:${clampedRadius},${latlng.lat},${latlng.lng});
+      relation["building"]["building:levels"~"^([5-9]|[1-9][0-9]+)$"](around:${clampedRadius},${latlng.lat},${latlng.lng});
+    );
+    out center tags 15;
+  `;
+  try {
+    const res = await Promise.race([
+      fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        body: 'data=' + encodeURIComponent(query),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000)),
+    ]);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.elements || []).map(el => {
+      const lat = el.center?.lat ?? el.lat;
+      const lng = el.center?.lon ?? el.lon;
+      if (!lat || !lng) return null;
+      const floors = parseInt(el.tags?.['building:levels'] || '0', 10);
+      const name = el.tags?.name || el.tags?.['addr:housename'] || `OSM 건물 (${floors}F)`;
+      return {
+        lat, lng,
+        name: `${name}`,
+        elev: 15, /* OSM 건물은 고도 미제공 — 보수적 추정 */
+        capacity: Math.min(2000, floors * 80),
+        type: 'building',
+        floors,
+        isOSM: true,
+      };
+    }).filter(Boolean);
+  } catch (e) {
+    return [];
+  }
+}
+
+/* ─── 동적 고지대 후보 생성 (fallback) ─── */
+function generateDynamicHighgrounds(latlng, radiusM) {
+  const results = [];
+  const avgElev = Math.round(HIGH_GROUNDS.reduce((s,h)=>s+h.elev,0)/HIGH_GROUNDS.length);
+  const dirs = [[0,1],[1,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1]];
+  const distances = [0.3, 0.6, 1.0];
+  let idx = 0;
+  for (const dist of distances) {
+    for (const [dr, dc] of dirs) {
+      const lat = latlng.lat + dr * (radiusM * dist) / 111320;
+      const lng = latlng.lng + dc * (radiusM * dist) / (111320 * Math.cos(latlng.lat * Math.PI / 180));
+      const fl = getFloodLevel(lat, lng);
+      if (fl >= 2) continue;
+      const estimatedElev = Math.max(15, avgElev - 10 + Math.round(dist * 20));
+      results.push({
+        lat, lng,
+        name: `인근 고지대 후보 #${++idx}`,
+        elev: estimatedElev,
+        capacity: 300,
+        type: 'highground',
+        floors: null,
+        isDynamic: true,
+      });
+    }
+  }
+  return results;
+}
+
+/* ─── v12 메인 탐색: 3단계 근거리 우선 전략 ─── */
+async function findNearestHighgroundV12(latlng) {
+  const stage = computeStage();
+
+  /* ── 1단계: 500m 이내 수직대피 가능 건물 (5F+) 최우선 ── */
+  let best = null, bestScore = Infinity;
+  HIGH_GROUNDS.forEach(s => {
+    if (s.type !== 'building' || !s.floors || s.floors < 5) return;
+    const dist = haversine(latlng.lat, latlng.lng, s.lat, s.lng);
+    if (dist > VERTICAL_EVAC_RADIUS_M) return;
+    if (getFloodLevel(s.lat, s.lng) >= 2) return;
+    const score = scoreCandidate(s, latlng, dist, stage);
+    if (score < bestScore) { bestScore = score; best = s; }
+  });
+  if (best) return { ...best, _strategy: 'vertical_near' };
+
+  /* ── 2단계: Overpass API로 500m 내 OSM 실제 고층건물 탐색 ── */
+  showOSMBanner(true, '주변 고층건물 탐색 중 (Overpass)...');
+  const osmBuildings = await fetchOverpassBuildings(latlng, VERTICAL_EVAC_RADIUS_M);
+  showOSMBanner(false);
+  if (osmBuildings.length > 0) {
+    osmBuildings.forEach(s => {
+      const dist = haversine(latlng.lat, latlng.lng, s.lat, s.lng);
+      if (getFloodLevel(s.lat, s.lng) >= 2) return;
+      const score = scoreCandidate(s, latlng, dist, stage);
+      if (score < bestScore) { bestScore = score; best = s; }
+    });
+    if (best) return { ...best, _strategy: 'vertical_osm' };
+  }
+
+  /* ── 3단계: 800m 이내 모든 유형 탐색 (고지대·학교·대피소) ── */
+  const MEDIUM_RADIUS = 800;
+  HIGH_GROUNDS.forEach(s => {
+    const dist = haversine(latlng.lat, latlng.lng, s.lat, s.lng);
+    if (dist > MEDIUM_RADIUS) return;
+    if (getFloodLevel(s.lat, s.lng) >= 2) return;
+    const score = scoreCandidate(s, latlng, dist, stage);
+    if (score < bestScore) { bestScore = score; best = s; }
+  });
+  if (best) return { ...best, _strategy: 'medium_range' };
+
+  /* ── 4단계: 반경 무제한 확대 탐색 ── */
+  for (const mult of [1.5, 2.5]) {
+    const maxDist = maxReachM() * mult;
+    HIGH_GROUNDS.forEach(s => {
+      const dist = haversine(latlng.lat, latlng.lng, s.lat, s.lng);
+      if (dist > maxDist) return;
+      if (getFloodLevel(s.lat, s.lng) >= 2) return;
+      const score = scoreCandidate(s, latlng, dist, stage);
+      if (score < bestScore) { bestScore = score; best = s; }
+    });
+    if (best) return { ...best, _strategy: 'extended' };
+  }
+
+  /* ── 5단계: 동적 추정 고지대 ── */
+  const dynamic = generateDynamicHighgrounds(latlng, maxReachM());
+  dynamic.forEach(s => {
+    const dist = haversine(latlng.lat, latlng.lng, s.lat, s.lng);
+    const score = dist * 1.2;
+    if (score < bestScore) { bestScore = score; best = s; }
+  });
+
+  return best || { ...HIGH_GROUNDS[0], _strategy: 'fallback' };
+}
+
+/* 동기 wrapper — 경로 계산이 await findNearestHighgroundV12 를 사용하므로
+   기존 동기 findNearestHighground 도 유지 (수동 지정 외 사용 안 함) */
+function findNearestHighground(latlng) {
+  /* 동기 버전: Overpass 없이 즉시 탐색 */
+  const stage = computeStage();
+  let best = null, bestScore = Infinity;
+  HIGH_GROUNDS.forEach(s => {
+    const dist = haversine(latlng.lat, latlng.lng, s.lat, s.lng);
+    if (getFloodLevel(s.lat, s.lng) >= 2) return;
+    const score = scoreCandidate(s, latlng, dist, stage);
+    if (score < bestScore) { bestScore = score; best = s; }
+  });
+  return best || HIGH_GROUNDS[0];
+}
+
+/* 상위 N개 후보 반환 (경로 비교용) */
+function findTopCandidates(latlng, n=3) {
+  const stage  = computeStage();
+  const maxDist = maxReachM() * 2.0;
+  const scored = [];
+  HIGH_GROUNDS.forEach(s => {
+    const dist = haversine(latlng.lat, latlng.lng, s.lat, s.lng);
+    if (dist > maxDist) return;
+    if (getFloodLevel(s.lat, s.lng) >= 2) return;
+    const score = scoreCandidate(s, latlng, dist, stage);
+    scored.push({...s, score, dist});
+  });
+  return scored.sort((a,b)=>a.score-b.score).slice(0,n);
+}
+
+function pointInPolygon(lat, lng, poly) {
+  let inside=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const xi=poly[i].lng,yi=poly[i].lat,xj=poly[j].lng,yj=poly[j].lat;
+    if(((yi>lat)!==(yj>lat))&&(lng<(xj-xi)*(lat-yi)/(yj-yi)+xi)) inside=!inside;
+  }
+  return inside;
+}
+
+/* =========================================================
+   9. 도보 경로 API
+   ========================================================= */
+const OSRM_ENDPOINTS = ['https://router.project-osrm.org','https://routing.openstreetmap.de'];
+const VALHALLA_ENDPOINTS = ['https://valhalla1.openstreetmap.de'];
+
+function decodePolyline(str, precision=5) {
+  const factor=Math.pow(10,precision);
+  let lat=0,lng=0,result=[],i=0;
+  while(i<str.length){
+    let shift=0,b=0,rb=0;
+    do{b=str.charCodeAt(i++)-63;rb|=(b&0x1f)<<shift;shift+=5;}while(b>=0x20);
+    const dlat=(rb&1)?~(rb>>1):(rb>>1);lat+=dlat;
+    shift=0;rb=0;
+    do{b=str.charCodeAt(i++)-63;rb|=(b&0x1f)<<shift;shift+=5;}while(b>=0x20);
+    const dlng=(rb&1)?~(rb>>1):(rb>>1);lng+=dlng;
+    result.push({lat:lat/factor,lng:lng/factor});
+  }
+  return result;
+}
+
+async function fetchOSRM(sLat,sLng,gLat,gLng){
+  for(const ep of OSRM_ENDPOINTS){
+    try{
+      const url=`${ep}/route/v1/foot/${sLng},${sLat};${gLng},${gLat}?overview=full&geometries=polyline&steps=false`;
+      const res=await Promise.race([fetch(url,{mode:'cors'}),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),10000))]);
+      if(!res.ok)continue;
+      const data=await res.json();
+      if(data.code!=='Ok'||!data.routes?.[0])continue;
+      return decodePolyline(data.routes[0].geometry);
+    }catch(e){}
+  }
+  return null;
+}
+
+async function fetchValhalla(sLat,sLng,gLat,gLng){
+  const body=JSON.stringify({locations:[{lat:sLat,lon:sLng},{lat:gLat,lon:gLng}],costing:'pedestrian',directions_options:{units:'kilometers'}});
+  for(const ep of VALHALLA_ENDPOINTS){
+    try{
+      const res=await Promise.race([fetch(`${ep}/route`,{method:'POST',headers:{'Content-Type':'application/json'},body,mode:'cors'}),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),10000))]);
+      if(!res.ok)continue;
+      const data=await res.json();
+      const shape=data?.trip?.legs?.[0]?.shape;
+      if(!shape)continue;
+      return decodePolyline(shape,6);
+    }catch(e){}
+  }
+  return null;
+}
+
+/* =========================================================
+   10. 격자 A*
+   ========================================================= */
+class MinHeap {
+  constructor(){this.h=[];}
+  push(item){this.h.push(item);let i=this.h.length-1;while(i>0){const p=(i-1)>>1;if(this.h[p].f<=this.h[i].f)break;[this.h[p],this.h[i]]=[this.h[i],this.h[p]];i=p;}}
+  pop(){const top=this.h[0];const last=this.h.pop();if(this.h.length>0){this.h[0]=last;let i=0;while(true){let s=i,l=2*i+1,r=2*i+2;if(l<this.h.length&&this.h[l].f<this.h[s].f)s=l;if(r<this.h.length&&this.h[r].f<this.h[s].f)s=r;if(s===i)break;[this.h[s],this.h[i]]=[this.h[i],this.h[s]];i=s;}}return top;}
+  get size(){return this.h.length;}
+}
+
+const GRID_STEP=0.0009;
+function gridAStar(startLL,goalLL){
+  const origin={lat:Math.min(startLL.lat,goalLL.lat)-GRID_STEP*3,lng:Math.min(startLL.lng,goalLL.lng)-GRID_STEP*3};
+  const rows=Math.ceil((Math.abs(startLL.lat-goalLL.lat)+GRID_STEP*6)/GRID_STEP)+2;
+  const cols=Math.ceil((Math.abs(startLL.lng-goalLL.lng)+GRID_STEP*6)/GRID_STEP)+2;
+  const sg={row:Math.round((startLL.lat-origin.lat)/GRID_STEP),col:Math.round((startLL.lng-origin.lng)/GRID_STEP)};
+  const gg={row:Math.round((goalLL.lat-origin.lat)/GRID_STEP),col:Math.round((goalLL.lng-origin.lng)/GRID_STEP)};
+  const key=(r,c)=>r*2000+c;
+  const inB=(r,c)=>r>=0&&r<rows&&c>=0&&c<cols;
+  const cellM=GRID_STEP*111320;
+  const cosO=Math.cos(origin.lat*Math.PI/180);
+  const heur=(r,c)=>{const dr=(gg.row-r)*cellM,dc=(gg.col-c)*cellM*cosO;return Math.sqrt(dr*dr+dc*dc);};
+  const gScore=new Map(),cameFrom=new Map(),closed=new Set(),heap=new MinHeap();
+  const sk=key(sg.row,sg.col);
+  gScore.set(sk,0);heap.push({f:heur(sg.row,sg.col),r:sg.row,c:sg.col,k:sk});
+  const DIRS=[[-1,0,1],[1,0,1],[0,-1,1],[0,1,1],[-1,-1,Math.SQRT2],[1,-1,Math.SQRT2],[-1,1,Math.SQRT2],[1,1,Math.SQRT2]];
+  let iter=0;
+  while(heap.size>0&&iter++<30000){
+    const{r,c,k}=heap.pop();
+    if(closed.has(k))continue;closed.add(k);
+    if(r===gg.row&&c===gg.col){
+      const path=[];let cur=k;
+      while(cur!==undefined){const row=Math.floor(cur/2000),col=cur%2000;path.unshift({lat:origin.lat+row*GRID_STEP,lng:origin.lng+col*GRID_STEP});cur=cameFrom.get(cur);}
+      return path;
+    }
+    const gCur=gScore.get(k)||0;
+    for(const[dr,dc,w]of DIRS){
+      const nr=r+dr,nc=c+dc;
+      if(!inB(nr,nc))continue;
+      const nk=key(nr,nc);
+      if(closed.has(nk))continue;
+      const nll={lat:origin.lat+nr*GRID_STEP,lng:origin.lng+nc*GRID_STEP};
+      if(state.waterPolygons.some(poly=>pointInPolygon(nll.lat,nll.lng,poly)))continue;
+      const fl=getFloodLevel(nll.lat,nll.lng);
+      const cost=fl>=3?10:fl>=2?3:fl>=1?1.5:1;
+      if(cost>=9)continue;
+      const tentG=gCur+cellM*w*cost;
+      if(tentG<(gScore.get(nk)??Infinity)){gScore.set(nk,tentG);cameFrom.set(nk,k);heap.push({f:tentG+heur(nr,nc),r:nr,c:nc,k:nk});}
+    }
+  }
+  return null;
+}
+
+function fallbackLine(start,goal){
+  const steps=30,path=[];
+  for(let i=0;i<=steps;i++){
+    const t=i/steps;
+    const lat=start.lat+(goal.lat-start.lat)*t;
+    const lng=start.lng+(goal.lng-start.lng)*t;
+    const fl=getFloodLevel(lat,lng);
+    const off=fl>=2?.0015:fl>=1?.0007:0;
+    path.push({lat:lat+off*Math.sin(t*Math.PI),lng:lng+off*Math.cos(t*Math.PI)});
+  }
+  return path;
+}
+
+/* =========================================================
+   11. 경로 계산 실행
+   ========================================================= */
+async function runEvacuation() {
+  if (!state.startLatLng) { alert('출발지를 먼저 클릭해 주세요.'); return; }
+  simStop();
+  document.getElementById('run-btn').disabled = true;
+
+  /* 목적지: 수동 지정 고지대 or v12 자동 최적 고지대 (async, Overpass 포함) */
+  const hg = state.customHighground
+    ? { lat:state.customHighground.lat, lng:state.customHighground.lng, name:'수동 지정 고지대', elev:'?', capacity:'?', type:'building', floors:null }
+    : await findNearestHighgroundV12(state.startLatLng);
+
+  const sLat=state.startLatLng.lat, sLng=state.startLatLng.lng;
+  const gLat=hg.lat, gLng=hg.lng;
+  let routePath=null, routeType='grid';
+
+  showLoading(true,'실제 도보 경로 계산 중...','OSRM 보행자 라우팅');
+  showOSMBanner(true,'OSRM 보행 경로 요청 중...');
+  routePath = await fetchOSRM(sLat, sLng, gLat, gLng);
+  if (routePath?.length >= 2) { routeType='osrm'; showOSMBanner(false); }
+
+  if (!routePath) {
+    showOSMBanner(true,'Valhalla 보행 경로 요청 중...');
+    routePath = await fetchValhalla(sLat, sLng, gLat, gLng);
+    if (routePath?.length >= 2) { routeType='valhalla'; showOSMBanner(false); }
+  }
+
+  if (!routePath) {
+    showOSMBanner(true,'⚠ API 미응답 — 격자 A* 대체 경로');
+    showLoading(true,'격자 경로 계산 중...','침수 회피 격자 A*');
+    routePath = gridAStar(state.startLatLng, {lat:gLat,lng:gLng});
+    if (routePath) routeType='grid';
+    setTimeout(()=>showOSMBanner(false),3000);
+  }
+
+  if (!routePath) {
+    routePath = fallbackLine(state.startLatLng, {lat:gLat,lng:gLng});
+    routeType='grid';
+  }
+
+  showLoading(false);
+  document.getElementById('run-btn').disabled = false;
+
+  if (routePath?.length > 1) {
+    drawRoute(routePath);
+    computeRouteStats(routePath);
+    showResult(routePath, hg, routeType);
+    setupSimulation(routePath);   /* 시뮬레이션 초기화 */
+    /* 모바일: 결과 확인을 위해 드로어 자동 오픈 */
+    if(window.innerWidth<=680){
+      const sb=document.getElementById('sidebar');
+      sb.classList.add('open');
+      document.getElementById('drawer-label').textContent='▼ 패널 닫기';
+      document.getElementById('drawer-handle').classList.add('has-result');
+      /* 결과 패널로 스크롤 */
+      setTimeout(()=>{
+        const rp=document.getElementById('result-panel');
+        if(rp) rp.scrollIntoView({behavior:'smooth',block:'start'});
+      },380);
+    }
+  }
+}
+
+/* =========================================================
+   12. 경로 그리기
+   ========================================================= */
+function drawRoute(path) {
+  if (state.pathLayer) map.removeLayer(state.pathLayer);
+  state.pathArrowLayers.forEach(l=>map.removeLayer(l));
+  state.pathArrowLayers=[];
+  const latlngs=path.map(p=>[p.lat,p.lng]);
+  state.pathLayer=L.polyline(latlngs,{color:'#7c3aed',weight:5,opacity:.88}).addTo(map);
+  const step=Math.max(1,Math.floor(path.length/8));
+  for(let i=step;i<path.length-1;i+=step){
+    const p1=path[i-1],p2=path[i+1];
+    const angle=Math.atan2(p2.lng-p1.lng,p2.lat-p1.lat)*180/Math.PI;
+    const arrowIcon=L.divIcon({html:`<div style="font-size:11px;color:#7c3aed;transform:rotate(${angle}deg);text-shadow:0 0 4px rgba(255,255,255,.8)">➤</div>`,className:'',iconSize:[14,14],iconAnchor:[7,7]});
+    state.pathArrowLayers.push(L.marker([path[i].lat,path[i].lng],{icon:arrowIcon,interactive:false}).addTo(map));
+  }
+  map.fitBounds(L.latLngBounds(latlngs),{padding:[60,60]});
+}
+
+function computeRouteStats(path) {
+  const dists=[0];
+  for(let i=1;i<path.length;i++) dists.push(dists[i-1]+haversine(path[i-1].lat,path[i-1].lng,path[i].lat,path[i].lng));
+  state.routePath=path; state.routeDistances=dists; state.totalDistM=dists[dists.length-1];
+}
+
+/* =========================================================
+   13. 결과 패널
+   ========================================================= */
+function showResult(path, hg, routeType) {
+  const totalDist=state.totalDistM;
+  const profile=WALK_PROFILES[state.profile];
+  const walkSpeedMpMin=profile.speedMs*60;
+  const timeMin=totalDist/walkSpeedMpMin;
+  let dangerCount=0,cautionCount=0;
+  path.forEach(p=>{const fl=getFloodLevel(p.lat,p.lng);if(fl>=2)dangerCount++;else if(fl>=1)cautionCount++;});
+  const safeRatio=((path.length-dangerCount-cautionCount)/path.length*100).toFixed(0);
+  const stage=computeStage();
+  const stageCfg={
+    safe:{color:'#22c55e',icon:'<svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#22c55e"/></svg>',name:'안전',desc:'현재 침수 위험 낮음'},
+    caution:{color:'#eab308',icon:'<svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#eab308"/></svg>',name:'주의',desc:'비가 강해지면 대피 준비'},
+    warning:{color:'#f97316',icon:'<svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#f97316"/></svg>',name:'경계',desc:'즉시 대피 준비 권장'},
+    danger:{color:'#ef4444',icon:'<svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#ef4444"/></svg>',name:'위험',desc:'즉각 대피 필요'},
+  }[stage];
+  const routeTypeBadge=routeType==='osrm'
+    ?'<span class="osm-badge">OSRM 실제 도보 경로</span>'
+    :routeType==='valhalla'
+    ?'<span class="osm-badge" style="color:var(--safe);border-color:rgba(34,197,94,.25);background:rgba(34,197,94,.08)">Valhalla 실제 도보 경로</span>'
+    :'<span class="osm-badge" style="color:var(--warn);border-color:rgba(234,179,8,.25);background:rgba(234,179,8,.08)">격자 보조 경로 (API 미응답)</span>';
+
+  /* v12 전략 배지 */
+  const strategyLabels = {
+    vertical_near: '수직대피 — 500m 내 고층건물 선택',
+    vertical_osm:  '수직대피 — OSM 실시간 건물 탐색',
+    medium_range:  '근거리 안전지점 (800m 이내)',
+    extended:      '확대 탐색 — 반경 외 최적지점',
+    fallback:      '기본 고지대 (데이터 부족)',
+  };
+  const strategyKey = hg._strategy || '';
+  const strategyBadge = strategyKey
+    ? `<div style="margin:6px 0;padding:5px 9px;border-radius:6px;background:rgba(124,58,237,.1);border:1px solid rgba(124,58,237,.25);font-family:var(--mono);font-size:9px;color:var(--high)">${strategyLabels[strategyKey] || strategyKey}</div>`
+    : '';
+
+  /* 수직대피 강조 박스 */
+  const isVertical = hg.type === 'building' && hg.floors && hg.floors >= 3;
+  const verticalBox = isVertical
+    ? `<div style="margin:7px 0;padding:8px 10px;border-radius:8px;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.3)">
+        <strong style="color:var(--blue);font-size:11px">수직 대피 권고</strong>
+        <div style="font-size:10px;color:var(--t1);margin-top:3px">
+          ${hg.floors}층 건물의 <strong>3층 이상</strong>으로 올라가세요.<br>
+          침수 예상 수위 기준: 1층당 약 3m → ${hg.floors}층 = ${(hg.floors*3).toFixed(0)}m 안전고도
+        </div>
+      </div>`
+    : '';
+
+  const steps=buildRouteSteps(path,hg);
+  document.getElementById('result-empty').style.display='none';
+  const card=document.getElementById('result-card');
+  card.classList.add('show');
+  card.innerHTML=`
+    <div class="rc-stage" style="border-color:${stageCfg.color}33;background:${stageCfg.color}10">
+      <span class="stage-icon">${stageCfg.icon}</span>
+      <div>
+        <div class="stage-name" style="color:${stageCfg.color}">${stageCfg.name} 단계</div>
+        <div class="stage-desc">${stageCfg.desc}</div>
+      </div>
+    </div>
+    ${routeTypeBadge}
+    ${strategyBadge}
+    ${verticalBox}
+    <div class="metric-grid">
+      <div class="metric">
+        <div class="m-lbl">총 대피 거리</div>
+        <div class="m-val">${(totalDist/1000).toFixed(2)}<small>km</small></div>
+        <div class="m-sub">${Math.round(totalDist)}m</div>
+      </div>
+      <div class="metric">
+        <div class="m-lbl">예상 소요 시간</div>
+        <div class="m-val">${Math.ceil(timeMin)}<small>분</small></div>
+        <div class="m-sub">${profile.label} 기준</div>
+      </div>
+      <div class="metric">
+        <div class="m-lbl">안전 구간 비율</div>
+        <div class="m-val" style="color:var(--safe)">${safeRatio}<small>%</small></div>
+        <div class="m-sub">침수 미통과 구간</div>
+      </div>
+      <div class="metric">
+        <div class="m-lbl">위험 구간</div>
+        <div class="m-val" style="color:${dangerCount>0?'var(--danger)':'var(--safe)'}">${dangerCount}<small>곳</small></div>
+        <div class="m-sub">30cm+ 침수 통과</div>
+      </div>
+    </div>
+    <div class="highground-info">
+      <div class="hg-title">${hg.type==='building'?'건물':hg.type==='shelter'?'대피소':hg.type==='school'?'학교':'고지대'} · ${hg.name}${hg.isDynamic?' <span style="font-size:9px;color:var(--warn);font-weight:400">(추정 지점)</span>':''}</div>
+      <div class="hg-addr">${hg.type==='building'?'고층 건물 — 수직 대피 가능 (3층 이상)':hg.type==='shelter'?'공식 홍수 대피소 — 서울시 지정':hg.type==='school'?'학교·공공시설 — 임시 대피 가능':hg.isDynamic?'20분 이내 지정 대피소 없음 — 자동 추정 고지대':'고지대 안전지점 — 홍수 침수 영향권 외부'}</div>
+      <div class="hg-stats">
+        <span class="hg-stat">고도 <span>${hg.isDynamic?'≈':''} ${hg.elev}m</span></span>
+        ${hg.floors?`<span class="hg-stat">건물층수 <span>${hg.floors}F</span></span>`:''}
+        ${typeof hg.capacity==='number'?`<span class="hg-stat">수용 <span>${hg.capacity.toLocaleString()}명</span></span>`:''}
+        <span class="hg-stat">10분내도달 <span style="color:${timeMin<=MAX_EVAC_MINUTES?'var(--safe)':'var(--warn)'}">${timeMin<=MAX_EVAC_MINUTES?'✓':'초과'}</span></span>
+      </div>
+    </div>
+    ${hg.isDynamic?`<div class="warning-box" style="border-color:rgba(234,179,8,.3);background:rgba(234,179,8,.06)"><strong style="color:var(--warn)">⚠ 500m 내 등록 건물 없음</strong><br>Overpass 탐색 및 기등록 고층건물 중 적합한 지점이 없어 자동 추정된 고지대입니다. 주변 5층 이상 건물로 직접 수직 대피를 우선 고려하세요.</div>`:''}
+    ${dangerCount>0?`<div class="warning-box"><strong>침수 구간 ${dangerCount}곳 통과</strong><br>30cm 이상 침수 구간이 포함됩니다. 가능하면 경로를 우회하세요.</div>`:''}
+    <div class="route-steps">${steps.map(s=>`<div class="route-step"><span class="step-dot" style="background:${s.color}"></span><span class="step-text">${s.text}</span><span class="step-dist">${s.dist}</span></div>`).join('')}</div>
+    <div style="margin-top:7px">
+      <div style="font-family:var(--mono);font-size:8.5px;color:var(--t3);line-height:1.8">
+        프로파일별 예상 시간<br>
+        성인남 <strong>${Math.ceil(totalDist/(WALK_PROFILES.adult_m.speedMs*60))}분</strong> ·
+        성인여 <strong>${Math.ceil(totalDist/(WALK_PROFILES.adult_f.speedMs*60))}분</strong> ·
+        노인남 <strong>${Math.ceil(totalDist/(WALK_PROFILES.elder_m.speedMs*60))}분</strong> ·
+        노인여 <strong>${Math.ceil(totalDist/(WALK_PROFILES.elder_f.speedMs*60))}분</strong>
+      </div>
+    </div>
+  `;
+}
+
+function buildRouteSteps(path,hg){
+  const steps=[];
+  const fl0=getFloodLevel(path[0].lat,path[0].lng);
+  steps.push({text:`출발 — ${fl0>=2?'침수 구역':fl0>=1?'주의 구역':'안전 구역'}에서 이동 시작`,color:fl0>=2?'#ef4444':fl0>=1?'#eab308':'#22c55e',dist:''});
+  const n=path.length;
+  [Math.floor(n*.25),Math.floor(n*.5),Math.floor(n*.75)].filter(i=>i>0&&i<n-1).forEach(i=>{
+    let d=0;for(let j=1;j<=i;j++)d+=haversine(path[j-1].lat,path[j-1].lng,path[j].lat,path[j].lng);
+    const fl=getFloodLevel(path[i].lat,path[i].lng);
+    steps.push({text:`경유 — ${fl>=2?'침수 주의':fl>=1?'우회 권장':'안전 통과'}`,color:fl>=2?'#f97316':fl>=1?'#eab308':'#60718f',dist:`${(d/1000).toFixed(1)}km`});
+  });
+  steps.push({text:`${hg.name} 도착 — 고지대 안전 확보`,color:'#7c3aed',dist:''});
+  return steps;
+}
+
+/* =========================================================
+   14. 대피자 프로파일 선택
+   ========================================================= */
+function getWalkSpeedMs() { return WALK_PROFILES[state.profile]?.speedMs ?? 1.33; }
+
+function setProfile(key, el) {
+  state.profile = key;
+  document.querySelectorAll('.profile-card').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  const p = WALK_PROFILES[key];
+  document.getElementById('profile-label').textContent = `${p.label} — ${p.speedKph}km/h (${p.speedMs}m/s)`;
+  if (state.totalDistM > 0) {
+    /* 시뮬레이션이 이미 있으면 해당 에이전트 속도 적용 */
+    const ag = state.sim.agents.find(a => a.key === key);
+    if (ag && document.getElementById('sim-panel').classList.contains('show')) {
+      simReset();
+    }
+  }
+}
+
+/* =========================================================
+   15. 다중 에이전트 시뮬레이션
+   ========================================================= */
+function makeAgentIcon(profileKey, status) {
+  const p = WALK_PROFILES[profileKey];
+  const colors = { safe:p.color, warn:'#ca8a04', danger:'#dc2626' };
+  const color = colors[status] || p.color;
+  return L.divIcon({
+    html:`<div style="width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.75);border:2px solid ${color};display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 0 10px ${color};transition:border-color .3s">${p.icon}</div>`,
+    className:'', iconSize:[30,30], iconAnchor:[15,15]
+  });
+}
+
+function setupSimulation(path) {
+  /* 기존 에이전트 마커 + 트레일 제거 */
+  state.sim.agents.forEach(a => {
+    if(a.marker) map.removeLayer(a.marker);
+    if(a.trailLayer) map.removeLayer(a.trailLayer);
+  });
+  state.sim.agents = [];
+
+  /* 4개 에이전트 생성 */
+  Object.entries(WALK_PROFILES).forEach(([key, prof]) => {
+    const totalTimeSec = state.totalDistM / prof.speedMs;
+    const marker = L.marker([path[0].lat, path[0].lng], {
+      icon: makeAgentIconDirectional(key,'safe',0), zIndexOffset: 800
+    }).addTo(map);
+    marker.bindPopup(`<strong>${prof.icon} ${prof.label}</strong><br>보행속도: ${prof.speedKph}km/h<br>예상 소요: ${Math.ceil(totalTimeSec/60)}분`);
+    state.sim.agents.push({
+      key, label:prof.label, icon:prof.icon, color:prof.color, speedMs:prof.speedMs,
+      totalTimeSec, marker, t:0, done:false, trailLayer:null,
+      _lastBearing:0, _arrivedShown:false
+    });
+  });
+
+  /* 최장 소요 시간 = 시뮬레이션 총 시간 */
+  state.sim.totalTimeSec = Math.max(...state.sim.agents.map(a=>a.totalTimeSec));
+  state.sim.t = 0;
+  state.sim.playing = false;
+  state.sim.lastTs = null;
+
+  /* 패널 표시 */
+  document.getElementById('sim-panel').classList.add('show');
+  document.getElementById('sim-summary').style.display = 'grid';
+  document.getElementById('sim-time-total').textContent = formatTime(state.sim.totalTimeSec);
+
+  /* HUD 초기화 */
+  document.getElementById('hud-elapsed').textContent = '0분 00초';
+  document.getElementById('hud-remain').textContent  = formatTimeHUD(state.sim.totalTimeSec);
+  document.getElementById('hud-speed').textContent   = `${state.sim.speed}×`;
+  document.getElementById('travel-hud').style.display = 'block';
+  updateTravelHUD();
+
+  renderAgentList();
+  updateSimSummary();
+}
+
+function renderAgentList() {
+  const container = document.getElementById('sim-agent-list');
+  container.innerHTML = '';
+  state.sim.agents.forEach(ag => {
+    const pct = Math.min(100, ag.t / ag.totalTimeSec * 100);
+    const status = ag.done ? 'done' : 'ready';
+    container.innerHTML += `
+      <div class="sim-agent-row" id="sar-${ag.key}">
+        <span class="sa-icon">${ag.icon}</span>
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="sa-name">${ag.label}</span>
+            <span class="sa-progress" id="sap-${ag.key}">0분 0초</span>
+          </div>
+          <div class="sa-bar-wrap"><div class="sa-bar" id="sab-${ag.key}" style="width:${pct}%;background:${ag.color}"></div></div>
+        </div>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--t3)">${ag.done?'완료':'대기'}</span>
+      </div>`;
+  });
+}
+
+function getPositionAtDist(distM) {
+  const path=state.routePath, dists=state.routeDistances;
+  if(!path||path.length<2)return null;
+  if(distM<=0)return path[0];
+  if(distM>=dists[dists.length-1])return path[path.length-1];
+  let lo=0,hi=dists.length-1;
+  while(lo<hi-1){const mid=(lo+hi)>>1;if(dists[mid]<=distM)lo=mid;else hi=mid;}
+  const t=(distM-dists[lo])/(dists[hi]-dists[lo]);
+  return{lat:path[lo].lat+(path[hi].lat-path[lo].lat)*t,lng:path[lo].lng+(path[hi].lng-path[lo].lng)*t};
+}
+
+function simPlay() {
+  if(state.sim.playing) return;
+  if(state.sim.t>=state.sim.totalTimeSec) simReset();
+  state.sim.playing=true;
+  state.sim.lastTs=null;
+  document.getElementById('sim-play-btn').textContent='⏸ 일시정지';
+  document.getElementById('sim-play-btn').onclick=simPause;
+  openDrawerForSim();   /* 모바일: 드로어 자동 확장 */
+  requestAnimationFrame(simFrame);
+}
+
+function simPause() {
+  state.sim.playing=false;
+  document.getElementById('sim-play-btn').textContent='▶ 재생';
+  document.getElementById('sim-play-btn').onclick=simPlay;
+  if(state.sim.rafId) cancelAnimationFrame(state.sim.rafId);
+}
+
+function simStop() {
+  state.sim.playing=false;
+  const btn=document.getElementById('sim-play-btn');
+  if(btn){ btn.textContent='▶ 재생'; btn.onclick=simPlay; }
+  if(state.sim.rafId) cancelAnimationFrame(state.sim.rafId);
+  /* 정지 시 HUD 업데이트 유지 (숨기지 않음) */
+}
+
+function simReset() {
+  simStop();
+  state.sim.t=0;
+  state.sim.agents.forEach(ag=>{
+    ag.t=0; ag.done=false; ag._arrivedShown=false; ag._lastBearing=0;
+    /* 트레일 제거 */
+    if(ag.trailLayer){ map.removeLayer(ag.trailLayer); ag.trailLayer=null; }
+    if(ag.marker && state.routePath.length>0){
+      ag.marker.setLatLng([state.routePath[0].lat,state.routePath[0].lng]);
+      ag.marker.setIcon(makeAgentIconDirectional(ag.key,'safe',0));
+    }
+  });
+  document.getElementById('sim-progress-fill').style.width='0%';
+  document.getElementById('sim-time-cur').textContent='0분 0초 경과';
+  /* HUD 초기화 */
+  document.getElementById('hud-elapsed').textContent='0분 00초';
+  document.getElementById('hud-remain').textContent='—';
+  renderAgentList();
+  updateSimSummary();
+}
+
+function setSpeed(mult) {
+  state.sim.speed=mult;
+  ['1x','2x','4x'].forEach(id=>document.getElementById('spd-'+id)?.classList.remove('active'));
+  document.getElementById('spd-'+mult+'x')?.classList.add('active');
+  const hudSpeed = document.getElementById('hud-speed');
+  if (hudSpeed) hudSpeed.textContent = `${mult}×`;
+}
+
+/* ─── 에이전트 방향 계산 ─── */
+function getBearing(pos1, pos2) {
+  if (!pos1 || !pos2) return 0;
+  const dLat = pos2.lat - pos1.lat;
+  const dLng = pos2.lng - pos1.lng;
+  return Math.atan2(dLng, dLat) * 180 / Math.PI;
+}
+
+/* ─── 방향 포함 에이전트 아이콘 ─── */
+function makeAgentIconDirectional(profileKey, status, bearing) {
+  const p = WALK_PROFILES[profileKey];
+  const colors = { safe:p.color, warn:'#ca8a04', danger:'#dc2626' };
+  const color = status === 'done' ? '#16a34a' : (colors[status] || p.color);
+  const glow = status === 'danger' ? 'rgba(220,38,38,.7)' : status === 'done' ? 'rgba(22,163,74,.6)' : `${p.color}99`;
+  const rotate = status === 'done' ? 0 : bearing;
+  /* 도착 시 체크 표시 */
+  const inner = status === 'done'
+    ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+    : `<div style="font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:900;color:${color};transform:rotate(${rotate}deg);transition:transform .2s linear;letter-spacing:-.02em">${p.icon}</div>`;
+  return L.divIcon({
+    html:`<div style="width:32px;height:32px;border-radius:50%;background:rgba(15,23,42,.82);border:2.5px solid ${color};display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px ${glow},0 2px 6px rgba(0,0,0,.5);transition:border-color .25s,box-shadow .25s;">${inner}</div>`,
+    className:'', iconSize:[32,32], iconAnchor:[16,16]
+  });
+}
+
+/* ─── 경로 트레일 (잔광) ─── */
+const TRAIL_COLORS = { adult_m:'#2563eb', adult_f:'#7c3aed', elder_m:'#ca8a04', elder_f:'#ea580c' };
+function updateAgentTrail(ag) {
+  const path = state.routePath;
+  if (!path || path.length < 2) return;
+  const distM = ag.t * ag.speedMs;
+  /* 트레일: 현재 위치 뒤로 최대 150m 구간 */
+  const trailEndIdx   = findPathIndex(distM);
+  const trailStartIdx = findPathIndex(Math.max(0, distM - 150));
+  if (trailEndIdx <= trailStartIdx) {
+    if (ag.trailLayer) { map.removeLayer(ag.trailLayer); ag.trailLayer = null; }
+    return;
+  }
+  const trailPts = path.slice(trailStartIdx, trailEndIdx+1).map(p=>[p.lat,p.lng]);
+  if (ag.trailLayer) map.removeLayer(ag.trailLayer);
+  ag.trailLayer = L.polyline(trailPts, {
+    color: TRAIL_COLORS[ag.key] || '#94a3b8',
+    weight: 4, opacity: 0.55, dashArray: null
+  }).addTo(map);
+}
+
+function findPathIndex(distM) {
+  const dists = state.routeDistances;
+  if (!dists || dists.length < 2) return 0;
+  let lo = 0, hi = dists.length - 1;
+  while (lo < hi - 1) { const mid=(lo+hi)>>1; if(dists[mid]<=distM) lo=mid; else hi=mid; }
+  return lo;
+}
+
+/* ─── HUD 업데이트 ─── */
+function updateTravelHUD() {
+  const hud = document.getElementById('travel-hud');
+  if (!state.sim.agents.length) { hud.style.display='none'; return; }
+  hud.style.display = 'block';
+
+  const t = state.sim.t;
+  const total = state.sim.totalTimeSec;
+  const remain = Math.max(0, total - t);
+
+  document.getElementById('hud-elapsed').textContent = formatTimeHUD(t);
+  document.getElementById('hud-remain').textContent  = formatTimeHUD(remain);
+  document.getElementById('hud-speed').textContent   = `${state.sim.speed}×`;
+
+  /* 에이전트별 미니 게이지 */
+  const agDiv = document.getElementById('hud-agents');
+  agDiv.innerHTML = state.sim.agents.map(ag => {
+    const pct = Math.min(100, ag.t / ag.totalTimeSec * 100).toFixed(0);
+    const col = ag.done ? '#4ade80' : TRAIL_COLORS[ag.key] || '#94a3b8';
+    return `<div style="flex:1;text-align:center">
+      <div style="font-size:9px;color:#94a3b8;margin-bottom:2px">${ag.icon}</div>
+      <div style="height:3px;background:rgba(255,255,255,.12);border-radius:2px;overflow:hidden">
+        <div style="height:100%;width:${pct}%;background:${col};border-radius:2px;transition:width .1s linear"></div>
+      </div>
+      <div style="font-size:8px;color:${col};margin-top:2px;font-family:var(--mono)">${ag.done?'완료':formatTimeShort(ag.t)}</div>
+    </div>`;
+  }).join('');
+}
+
+function formatTimeHUD(sec) {
+  const m = Math.floor(sec/60), s = Math.floor(sec%60);
+  return `${m}분 ${String(s).padStart(2,'0')}초`;
+}
+function formatTimeShort(sec) {
+  const m = Math.floor(sec/60), s = Math.floor(sec%60);
+  return m > 0 ? `${m}:${String(s).padStart(2,'0')}` : `0:${String(s).padStart(2,'0')}`;
+}
+
+function simFrame(ts) {
+  if(!state.sim.playing) return;
+  if(state.sim.lastTs===null) state.sim.lastTs=ts;
+  const dtSec=(ts-state.sim.lastTs)/1000*state.sim.speed;
+  state.sim.lastTs=ts;
+  state.sim.t=Math.min(state.sim.totalTimeSec, state.sim.t+dtSec);
+
+  /* 각 에이전트 업데이트 */
+  state.sim.agents.forEach(ag => {
+    if(ag.done) return;
+    const posNow=getPositionAtDist(ag.t*ag.speedMs);
+    let speedMult=1;
+    if(posNow){
+      const fl=getFloodLevel(posNow.lat,posNow.lng);
+      speedMult=fl>=3?.25:fl>=2?.5:fl>=1?.8:1;
+    }
+    ag.t=Math.min(ag.totalTimeSec, ag.t+dtSec*speedMult);
+
+    /* 완료 체크 */
+    if(ag.t>=ag.totalTimeSec){ ag.done=true; }
+
+    /* 마커 이동 + 방향 회전 */
+    const distM=ag.t*ag.speedMs;
+    const pos=getPositionAtDist(distM);
+    const posNext=getPositionAtDist(distM+5);
+    if(pos && ag.marker){
+      ag.marker.setLatLng([pos.lat,pos.lng]);
+      const fl=getFloodLevel(pos.lat,pos.lng);
+      const status=ag.done?'done':fl>=2?'danger':fl>=1?'warn':'safe';
+      const bearing = posNext ? getBearing(pos, posNext) : (ag._lastBearing||0);
+      if (posNext) ag._lastBearing = bearing;
+      ag.marker.setIcon(makeAgentIconDirectional(ag.key, status, bearing));
+
+      /* 도착 시 팝업 자동 표시 */
+      if (ag.done && !ag._arrivedShown) {
+        ag._arrivedShown = true;
+        ag.marker.bindPopup(`<strong>${ag.label}</strong><br>대피 완료<br>소요 시간: <strong>${formatTimeHUD(ag.t)}</strong>`).openPopup();
+      }
+    }
+
+    /* 트레일 업데이트 */
+    updateAgentTrail(ag);
+
+    /* 사이드바 에이전트 행 업데이트 */
+    const pct=Math.min(100,ag.t/ag.totalTimeSec*100);
+    const bar=document.getElementById('sab-'+ag.key);
+    const txt=document.getElementById('sap-'+ag.key);
+    const row=document.getElementById('sar-'+ag.key);
+    if(bar){ bar.style.width=pct+'%'; bar.style.background=ag.done?ag.color:ag.color; }
+    if(txt){ txt.textContent=ag.done?'완료':formatTime(ag.t); }
+    if(row){
+      row.className='sim-agent-row';
+      if(ag.done) row.classList.add('done');
+      else {
+        const fl2=posNow?getFloodLevel(posNow.lat,posNow.lng):0;
+        if(fl2>=2) row.classList.add('danger');
+        else row.classList.add('moving');
+      }
+    }
+  });
+
+  /* 전체 진행바 */
+  const ratio=state.sim.t/state.sim.totalTimeSec;
+  document.getElementById('sim-progress-fill').style.width=(ratio*100).toFixed(1)+'%';
+  document.getElementById('sim-time-cur').textContent=formatTime(state.sim.t)+' 경과';
+
+  updateSimSummary();
+  updateTravelHUD();
+
+  if(state.sim.t>=state.sim.totalTimeSec){ simStop(); return; }
+  state.sim.rafId=requestAnimationFrame(simFrame);
+}
+
+function updateSimSummary() {
+  const agents=state.sim.agents;
+  if(!agents.length) return;
+  const done=agents.filter(a=>a.done).length;
+  const danger=agents.filter(a=>{
+    if(a.done)return false;
+    const pos=getPositionAtDist(a.t*a.speedMs);
+    return pos&&getFloodLevel(pos.lat,pos.lng)>=2;
+  }).length;
+  const moving=agents.length-done;
+  const doneAgents=agents.filter(a=>a.done);
+  const avgMin=doneAgents.length>0?Math.round(doneAgents.reduce((s,a)=>s+a.t,0)/doneAgents.length/60):0;
+  document.getElementById('ss-done').textContent=done;
+  document.getElementById('ss-moving').textContent=moving;
+  document.getElementById('ss-danger').textContent=danger;
+  document.getElementById('ss-avgmin').textContent=done>0?avgMin+'분':'—';
+}
+
+function formatTime(sec) {
+  const m=Math.floor(sec/60), s=Math.floor(sec%60);
+  return `${m}분 ${s}초`;
+}
+
+/* =========================================================
+   16. GPS
+   ========================================================= */
+function makeGPSIcon(){return L.divIcon({html:`<div class="gps-marker-inner" style="width:18px;height:18px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 2px #2563eb;"></div>`,className:'',iconSize:[18,18],iconAnchor:[9,9]});}
+
+function startGPS(){
+  if(!navigator.geolocation){alert('위치 서비스를 지원하지 않는 브라우저입니다.');return;}
+  if(state.gpsTracking){stopGPS();return;}
+  const btn=document.getElementById('gps-btn');
+  btn.querySelector('.full-text').textContent='위치 탐색 중…';
+  navigator.geolocation.getCurrentPosition(pos=>onGPSSuccess(pos,true),onGPSError,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+}
+function onGPSSuccess(pos,centerMap=false){
+  const lat=pos.coords.latitude,lng=pos.coords.longitude,acc=pos.coords.accuracy;
+  state.gpsTracking=true;
+  if(state.gpsMarker) state.gpsMarker.setLatLng([lat,lng]);
+  else {
+    state.gpsMarker=L.marker([lat,lng],{icon:makeGPSIcon(),zIndexOffset:900}).addTo(map);
+    state.gpsMarker.bindPopup(`<strong>현재 위치</strong><br>정확도: ±${Math.round(acc)}m`);
+    state.gpsMarker.on('click',()=>setStart(L.latLng(lat,lng)));
+  }
+  if(state.gpsAccCircle) state.gpsAccCircle.setLatLng([lat,lng]).setRadius(acc);
+  else state.gpsAccCircle=L.circle([lat,lng],{radius:acc,color:'#2563eb',fillColor:'#2563eb',fillOpacity:.07,weight:1,opacity:.35}).addTo(map);
+  if(centerMap) map.setView([lat,lng],15);
+  const btn=document.getElementById('gps-btn');
+  btn.querySelector('.full-text').textContent='위치 추적 중 (클릭=정지)';
+  btn.style.color='var(--safe)';
+  if(!state.gpsWatchId){
+    state.gpsWatchId=navigator.geolocation.watchPosition(p=>onGPSSuccess(p,false),onGPSError,{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+  }
+}
+function onGPSError(err){
+  const msgs={1:'위치 권한 거부 — 브라우저 설정에서 허용해 주세요.',2:'위치 정보를 가져올 수 없습니다.',3:'위치 요청 시간 초과.'};
+  alert(msgs[err.code]||'위치 서비스 오류');
+  stopGPS();
+}
+function stopGPS(){
+  if(state.gpsWatchId){navigator.geolocation.clearWatch(state.gpsWatchId);state.gpsWatchId=null;}
+  if(state.gpsMarker){map.removeLayer(state.gpsMarker);state.gpsMarker=null;}
+  if(state.gpsAccCircle){map.removeLayer(state.gpsAccCircle);state.gpsAccCircle=null;}
+  state.gpsTracking=false;
+  const btn=document.getElementById('gps-btn');
+  btn.querySelector('.full-text').textContent='내 위치';
+  btn.style.color='var(--blue2)';
+}
+
+/* =========================================================
+   17. 전체 초기화
+   ========================================================= */
+function clearAll(){
+  simStop();
+  stopGPS();
+  if(state.startMarker){map.removeLayer(state.startMarker);state.startMarker=null;}
+  if(state.customHighgroundMarker){map.removeLayer(state.customHighgroundMarker);state.customHighgroundMarker=null;}
+  if(state.pathLayer){map.removeLayer(state.pathLayer);state.pathLayer=null;}
+  state.pathArrowLayers.forEach(l=>map.removeLayer(l));state.pathArrowLayers=[];
+  state.sim.agents.forEach(a=>{
+    if(a.marker)map.removeLayer(a.marker);
+    if(a.trailLayer)map.removeLayer(a.trailLayer);
+  });
+  state.sim.agents=[];
+  state.startLatLng=null;state.customHighground=null;
+  state.routePath=[];state.routeDistances=[];state.totalDistM=0;
+  document.getElementById('st-start').textContent='출발지: 미설정';
+  document.getElementById('st-start').style.color='var(--t2)';
+  document.getElementById('st-shelter').textContent='목적지: 자동(고지대·건물·대피소)';
+  document.getElementById('st-shelter').style.color='var(--t2)';
+  document.getElementById('result-empty').style.display='';
+  document.getElementById('result-card').classList.remove('show');
+  document.getElementById('result-card').innerHTML='';
+  document.getElementById('sim-panel').classList.remove('show');
+  document.getElementById('sim-summary').style.display='none';
+  document.getElementById('travel-hud').style.display='none';
+  /* 드로어 상태 초기화 */
+  if(window.innerWidth<=680){
+    const sb=document.getElementById('sidebar');
+    sb.classList.remove('open','sim-active');
+    document.getElementById('drawer-handle').classList.remove('has-result','has-sim');
+    document.getElementById('drawer-label').textContent='▲ 패널 열기';
+  }
+  renderFloodZones();
+}
+
+/* =========================================================
+   18. 모바일 드로어
+   ========================================================= */
+function toggleDrawer(){
+  const sb=document.getElementById('sidebar');
+  const isOpen=sb.classList.toggle('open');
+  const lbl=document.getElementById('drawer-label');
+  const handle=document.getElementById('drawer-handle');
+  lbl.textContent = isOpen ? '▼ 패널 닫기' : '▲ 패널 열기';
+  handle.style.borderBottom = isOpen ? '1px solid var(--bdr2)' : '1px solid var(--bdr)';
+}
+
+function closeMobileDrawer(){
+  if(window.innerWidth<=680){
+    const sb=document.getElementById('sidebar');
+    sb.classList.remove('open');
+    document.getElementById('drawer-label').textContent='▲ 패널 열기';
+  }
+}
+
+/* 시뮬 시작 시 모바일 드로어 자동 확장 */
+function openDrawerForSim(){
+  if(window.innerWidth>680) return;
+  const sb=document.getElementById('sidebar');
+  sb.classList.add('open','sim-active');
+  document.getElementById('drawer-label').textContent='▼ 패널 닫기';
+  /* 시뮬 패널로 자동 스크롤 */
+  setTimeout(()=>{
+    const simPanel=document.getElementById('sim-panel');
+    if(simPanel) simPanel.scrollIntoView({behavior:'smooth',block:'nearest'});
+  },350);
+}
+
+/* =========================================================
+   19. 초기화
+   ========================================================= */
+document.addEventListener('DOMContentLoaded',()=>{
+  renderFloodZones();
+  renderHighgrounds();
+  updateRiskStage();
+  document.addEventListener('keydown',e=>{
+    if(e.key==='s')setMode('start');
+    if(e.key==='h')setMode('highground');
+    if(e.key==='Enter')runEvacuation();
+    if(e.key==='Escape'){closeAlarmModal();clearAll();}
+    if(e.key===' '){e.preventDefault();state.sim.playing?simPause():simPlay();}
+  });
+});
+</script>
+
+<!-- ═══ Firebase SDK ═══ -->
+<script type="module">
+  import { initializeApp }    from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+  import { getDatabase, ref, push, serverTimestamp }
+                               from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-database.js';
+
+  /* ───────────────────────────────────────────
+     🔧 Firebase 프로젝트 설정
+     Firebase 콘솔(https://console.firebase.google.com)에서
+     새 프로젝트 생성 후 아래 값을 교체하세요.
+     Realtime Database → 규칙을 개발 중엔 true/true로,
+     배포 시엔 인증 기반 규칙으로 변경하세요.
+  ─────────────────────────────────────────── */
+  const firebaseConfig = {
+    apiKey: "AIzaSyDODlQ8rNv0arUqRg5uETUJzUsCTK9xrpk",
+    authDomain: "safepath-seoul.firebaseapp.com",
+    databaseURL: "https://safepath-seoul-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "safepath-seoul",
+    storageBucket: "safepath-seoul.firebasestorage.app",
+    messagingSenderId: "296708149434",
+    appId: "1:296708149434:web:8f05c8bab2da11745b7283"
+  };
+
+  let db = null;
+  try {
+    const app = initializeApp(firebaseConfig);
+    db = getDatabase(app);
+    console.log('[SafePath] Firebase 연결 완료');
+  } catch(e) {
+    console.warn('[SafePath] Firebase 초기화 실패 — 로컬 저장 모드로 전환:', e.message);
+  }
+
+  /* ── 전역 노출 (모달 JS에서 호출) ── */
+  window._safepathSaveAlarm = async function(payload) {
+    if (!db) {
+      /* Firebase 미설정 시 콘솔에 출력하고 성공처럼 처리 (개발용) */
+      console.log('[SafePath] 알람 저장 (로컬 모드):', payload);
+      return { mode: 'local', key: 'local_' + Date.now() };
+    }
+    const alarmsRef = ref(db, 'alarms');
+    const snap = await push(alarmsRef, {
+      ...payload,
+      createdAt: serverTimestamp()
+    });
+    return { mode: 'firebase', key: snap.key };
+  };
+</script>
+
+<!-- ═══ 알람 모달 로직 ═══ -->
+<script>
+/* ─── 프로파일 매핑 (SafePath 기존 PROFILES와 동기화) ─── */
+const ALARM_PROFILES = {
+  /* age × gender → { label, speedMs, leadMinutes } */
+  youth_male:      { label:'청소년 남성', speedMs:1.42, leadMin:12 },
+  youth_female:    { label:'청소년 여성', speedMs:1.35, leadMin:13 },
+  young_male:      { label:'청년 남성',   speedMs:1.56, leadMin:10 },
+  young_female:    { label:'청년 여성',   speedMs:1.41, leadMin:12 },
+  middle_male:     { label:'중장년 남성', speedMs:1.38, leadMin:13 },
+  middle_female:   { label:'중장년 여성', speedMs:1.28, leadMin:14 },
+  senior_male:     { label:'노년 남성',   speedMs:1.00, leadMin:18 },
+  senior_female:   { label:'노년 여성',   speedMs:0.90, leadMin:20 },
+  disabled_male:   { label:'거동불편 남성',speedMs:0.60, leadMin:28 },
+  disabled_female: { label:'거동불편 여성',speedMs:0.55, leadMin:30 },
+  child_male:      { label:'영유아(보호자 남성)',speedMs:0.80, leadMin:22 },
+  child_female:    { label:'영유아(보호자 여성)',speedMs:0.75, leadMin:24 },
+};
+
+/* ─── 모달 상태 ─── */
+const alarmState = { age: null, gender: null };
+
+/* ─── 열기/닫기 ─── */
+function openAlarmModal() {
+  document.getElementById('alarm-modal-overlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  updateSubmitBtn();
+}
+function closeAlarmModal() {
+  document.getElementById('alarm-modal-overlay').classList.remove('open');
+  document.body.style.overflow = '';
+  /* 성공 화면이었으면 폼 복원 */
+  setTimeout(()=>{
+    document.getElementById('am-success').classList.remove('show');
+    document.getElementById('am-form-body').style.display = '';
+  }, 300);
+}
+function handleOverlayClick(e) {
+  if (e.target === document.getElementById('alarm-modal-overlay')) closeAlarmModal();
+}
+
+/* ─── 선택 핸들러 ─── */
+function selectAge(btn) {
+  document.querySelectorAll('.am-age-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  alarmState.age = btn.dataset.age;
+  updatePreview();
+  updateSubmitBtn();
+}
+function selectGender(btn) {
+  document.querySelectorAll('.am-gender-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  alarmState.gender = btn.dataset.gender;
+  updatePreview();
+  updateSubmitBtn();
+}
+
+/* ─── 연락처 자동 하이픈 ─── */
+function onContactInput(el) {
+  let v = el.value.replace(/\D/g, '');
+  if (v.length > 11) v = v.slice(0, 11);
+  if (v.length <= 3)       el.value = v;
+  else if (v.length <= 7)  el.value = v.slice(0,3) + '-' + v.slice(3);
+  else                     el.value = v.slice(0,3) + '-' + v.slice(3,7) + '-' + v.slice(7);
+  validateContact();
+  updateSubmitBtn();
+}
+function validateContact() {
+  const v = document.getElementById('am-contact').value;
+  const hint = document.getElementById('am-contact-hint');
+  const valid = /^010-\d{4}-\d{4}$/.test(v);
+  if (v.length > 0 && !valid) {
+    hint.textContent = '올바른 형식: 010-0000-0000';
+    hint.classList.add('error');
+  } else {
+    hint.textContent = '하이픈(-) 포함하여 입력해 주세요';
+    hint.classList.remove('error');
+  }
+  return valid;
+}
+
+/* ─── 프리뷰 카드 업데이트 ─── */
+function updatePreview() {
+  const card = document.getElementById('am-preview-card');
+  if (!alarmState.age || !alarmState.gender) { card.classList.remove('show'); return; }
+  const key = alarmState.age + '_' + alarmState.gender;
+  const p = ALARM_PROFILES[key];
+  if (!p) { card.classList.remove('show'); return; }
+  card.classList.add('show');
+  document.getElementById('ap-profile').textContent  = p.label;
+  document.getElementById('ap-speed').textContent    = (p.speedMs * 3.6).toFixed(1) + ' km/h';
+  document.getElementById('ap-lead').textContent     = '침수 ' + p.leadMin + '분 전 발송';
+}
+
+/* ─── 제출 버튼 활성화 ─── */
+function updateSubmitBtn() {
+  const btn = document.getElementById('am-submit-btn');
+  const ready =
+    alarmState.age &&
+    alarmState.gender &&
+    /^010-\d{4}-\d{4}$/.test(document.getElementById('am-contact').value) &&
+    document.getElementById('am-consent-chk').checked;
+  btn.disabled = !ready;
+}
+
+/* ─── 제출 ─── */
+async function submitAlarm() {
+  const btn = document.getElementById('am-submit-btn');
+  const errBanner = document.getElementById('am-error-banner');
+  errBanner.classList.remove('show');
+
+  if (!validateContact()) return;
+  if (!document.getElementById('am-consent-chk').checked) return;
+
+  const key  = alarmState.age + '_' + alarmState.gender;
+  const prof = ALARM_PROFILES[key];
+  const contact = document.getElementById('am-contact').value;
+
+  /* 전화번호 마스킹 (저장 및 표시용) */
+  const masked = contact.slice(0,7) + '-****';
+
+  const payload = {
+    ageGroup:    alarmState.age,
+    gender:      alarmState.gender,
+    profileKey:  key,
+    profileLabel:prof.label,
+    speedMs:     prof.speedMs,
+    leadMin:     prof.leadMin,
+    contact:     contact,   /* 실제 앱에선 서버 암호화 권장 */
+    contactMasked: masked,
+    scenario:    document.querySelector('.scenario-card.active')?.querySelector('.sc-name')?.textContent || '—',
+    registeredAt:new Date().toISOString(),
+  };
+
+  btn.disabled = true;
+  btn.textContent = '등록 중…';
+
+  try {
+    const result = await window._safepathSaveAlarm(payload);
+    /* 성공 UI */
+    document.getElementById('am-form-body').style.display = 'none';
+    const detail = document.getElementById('am-success-detail');
+    detail.innerHTML =
+      `프로파일: ${prof.label}\n` +
+      `보행 속도: ${(prof.speedMs*3.6).toFixed(1)} km/h\n` +
+      `알람 선행 시간: 침수 ${prof.leadMin}분 전\n` +
+      `연락처: ${masked}\n` +
+      `저장 방식: ${result.mode === 'firebase' ? 'Firebase DB' : '로컬 (Firebase 미설정)'}\n` +
+      `신청 ID: ${result.key}`;
+    document.getElementById('am-success').classList.add('show');
+  } catch(e) {
+    errBanner.textContent = '저장에 실패했습니다: ' + e.message;
+    errBanner.classList.add('show');
+    btn.disabled = false;
+    btn.textContent = '알람 등록하기';
+  }
+}
+</script>
+</body>
+</html>
